@@ -34,10 +34,13 @@ class DisplayedNote:
 
 @dataclass(frozen=True)
 class StaticSong:
+    # name:
+    # - Name of the song
+    name: str
     # notes:
     # - Sorted tuple (immutable) of notes, with the smallest timestamps apearing at the end
     # - Can get the next potential note to be played with notes[-1]
-    notes: tuple[StaticNote]
+    notes: tuple[StaticNote, ...]
 
 class DisplayedSong:
     note_bank: list[DisplayedNote]
