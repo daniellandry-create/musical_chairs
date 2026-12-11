@@ -17,12 +17,8 @@ screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
 WIDTH, HEIGHT = screen.get_size()
 print(f"Screen dimensions: {WIDTH}X{HEIGHT}")
 
-# Start game clock (will be changed to sync with processing.py clock)
-clock = pygame.time.Clock()
+frame_clock = pygame.time.Clock()
 running = True
-TIME_SCALE = 300
-# Delta time in seconds since last frame, used for framerate-independent physics like speed of note
-dt = 0
 
 # Image setup
 bg_image_path = Path("src") / "graphics" / "assets" / "images" / "background1.png"
@@ -66,8 +62,8 @@ BOTTOM_LANES_X = lane_centers_x(HIT_LINE_Y)
 Z_NEAR = 1.0
 Z_FAR = 4.5  # Increase for a steeper camera angle
 
-TRAVEL_TIME = 2.0  # Seconds it takes a note to travel from TOP_Y to BOTTOM_Y
-MISS_WINDOW = 0.15 # Seconds past timestamp before removing a missed note
+TRAVEL_TIME_NS = 2_000_000_000  # Time from TOP_Y to BOTTOM_Y
+MISS_WINDOW_NS = 150_000_000  # Time past the end of a note before removing it
 
 NOTE_LANE_FILL = 0.9  # Note width as a fraction of its lane's width (1.0 = edge to edge)
 
@@ -106,12 +102,12 @@ def to_perspective(t):
     inv_near = 1.0 / Z_NEAR
     return (inv_z - inv_far) / (inv_near - inv_far)
 
-def draw_note(displayed_note, song_time_ms):
+def draw_note(displayed_note, song_time_ns):
     note = displayed_note.static_note
-    seconds_until_hit = (note.timestamp - song_time_ms) / 1000
-    # Linear progress: 0.0 at the top (TRAVEL_TIME before the hit), 1.0 at the hit line,
+    time_until_hit_ns = note.timestamp - song_time_ns
+    # Linear progress: 0.0 at the top, 1.0 at the hit line,
     # slightly above 1.0 while inside the miss window
-    t = max(0.0, 1 - seconds_until_hit / TRAVEL_TIME)
+    t = max(0.0, 1 - time_until_hit_ns / TRAVEL_TIME_NS)
     # One perspective value drives position, and size follows from position
     p = to_perspective(t)
 
@@ -130,14 +126,19 @@ def draw_note(displayed_note, song_time_ms):
 
 
 song = STATIC_LIBRARY[0]
-displayed_song = DisplayedSong.create_displayedSong(song)
+displayed_song = DisplayedSong.fromStaticSong(song)
 print(f"Now playing: {song.name}")
 
-# Song time 0 starts TRAVEL_TIME after launch, so the first note travels the whole highway
-song_start_ms = pygame.time.get_ticks() + TRAVEL_TIME * 1000
+# Give notes at timestamp zero time to travel the whole highway.
+song_start_ns = time.time_ns() + TRAVEL_TIME_NS
+
+started_song = False
+MP3_DIR = Path(__file__).resolve().parent.parent / "processing" / "mp3s"
+
+pygame.mixer.init()
+pygame.mixer.music.load(str(MP3_DIR / "eye_of_the_tiger.mp3"))
 
 while running:
-
     # poll for events
     # pygame.QUIT event means the user clicked X to close your window
     for event in pygame.event.get():
@@ -147,23 +148,25 @@ while running:
         elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
             running = False
 
-    song_time_ms = pygame.time.get_ticks() - song_start_ms
+    song_time_ns = time.time_ns() - song_start_ns
+
+    if not started_song and song_time_ns > 0:
+        pygame.mixer.music.play()
+        started_song = True
 
     # Bring upcoming notes on screen, and remove ones past the miss window
-    displayed_song.spawn_notes(song_time_ms, lead_time_ms=TRAVEL_TIME * 1000)
-    displayed_song.drop_passed_notes(song_time_ms, miss_window_ms=MISS_WINDOW * 1000)
+    displayed_song.spawn_notes(song_time_ns, TRAVEL_TIME_NS)
+    displayed_song.drop_passed_notes(song_time_ns, MISS_WINDOW_NS)
 
     screen.blit(bg_image, (0, 0))
 
     # Draw far notes first so nearer (bigger) notes are drawn on top of them
     for displayed_note in reversed(displayed_song.viewable_notes):
-        draw_note(displayed_note, song_time_ms)
+        draw_note(displayed_note, song_time_ns)
 
     pygame.display.flip()
 
-    # limits FPS to 60
-    # dt is delta time in seconds since last frame, used for framerate-independent physics like speed of note
-    dt = clock.tick(60)/1000
+    frame_clock.tick(120)
 
 pygame.quit()
     
