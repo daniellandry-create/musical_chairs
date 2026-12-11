@@ -44,6 +44,9 @@ class StaticSong:
     notes: tuple[StaticNote, ...]
 
     def saveToJSON(self, fname: str):
+        if not fname.endswith(".json"):
+            fname += ".json"
+
         with open(fname, "w") as f:
             json.dump(asdict(self), f, indent=4)
 

@@ -7,10 +7,13 @@ from pynput.keyboard import Key
 import time
 import subprocess
 from dataclasses import dataclass
+import pygame
+from pathlib import Path
 
 TIME_SCALE_FACTOR = 1
 MIN_HOLD_NS = 10 ** 8
 REFRESH_RATE_S = 1 / 120
+MP3_DIR = Path(__file__).resolve().parent / "mp3s"
 
 # Helper to clear the terminal output
 def clearConsole():
@@ -29,6 +32,10 @@ def recordSong(name: str) -> StaticSong:
     curr_song: list[StaticNote] = []
     song_started = False
     start_time = 0
+
+    # Load song audio
+    pygame.mixer.init()
+    pygame.mixer.music.load(str(MP3_DIR / "eye_of_the_tiger.mp3"))
 
     def recordOnPress(key):
         nonlocal song_started, start_time
@@ -70,12 +77,17 @@ def recordSong(name: str) -> StaticSong:
                 # Start the song
                 print("Song starting")
                 start_time = time.time_ns()
+                # Start song audio
+                pygame.mixer.music.play()
                 song_started = True
 
     print("Press space to record the song")
 
     with keyboard.Listener(on_press=recordOnPress) as listener:
         listener.join() # Blocks until a handler returns false
+
+    # Stop song audio
+    pygame.mixer.music.stop()
 
     return StaticSong(name, tuple(curr_song))
 
@@ -93,6 +105,10 @@ def simpleShowSong(static_song: StaticSong):
     # Create a mutable deque version of the song
     song = DisplayedSong.fromStaticSong(static_song)
 
+    # Load song audio
+    pygame.mixer.init()
+    pygame.mixer.music.load(str(MP3_DIR / "eye_of_the_tiger.mp3"))
+
     print("Press space to display the song")
 
     # Block until space key is pressed
@@ -103,6 +119,9 @@ def simpleShowSong(static_song: StaticSong):
 
     # Begin displaying the song
     start_time = time.time_ns()
+
+    # Start song audio
+    pygame.mixer.music.play()
 
     display_states = {
         Lane.A: DisplayState(),
@@ -137,23 +156,23 @@ def simpleShowSong(static_song: StaticSong):
             if state.release_time > curr_time:
                 display_chars[i] = '_'
 
-        display_string = " ".join(display_chars)
+        display_string = " ".join(display_chars) 
 
         # Replace the displayed string, as necessary
         if display_string != prev_string:
-            print(f"\r{display_string}", end="", flush=True)
+            print(f"\r{display_string}", end=" ", flush=True)
             prev_string = display_string
-
-        time.sleep(REFRESH_RATE_S)
 
     print("\n\nDone with song!")
 
+    # Stop song audio
+    pygame.mixer.music.stop()
+
 if __name__ == "__main__":
-    song = recordSong("Test")
+    song_name = input("Song name: ")
+    song = recordSong(song_name)
     simpleShowSong(song)
 
     if input("Save to JSON? (y/n)\n") == "y":
         fname = input("fname: ")
         song.saveToJSON(fname)
- 
-    # print(recordSong("Test Song"))
