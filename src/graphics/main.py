@@ -125,7 +125,7 @@ def draw_note(displayed_note, song_time_ns):
     screen.blit(img, img.get_rect(center=(x, y)))  # centered on the lane, not top-left
 
 
-song = STATIC_LIBRARY[0]
+song = STATIC_LIBRARY[1]
 displayed_song = DisplayedSong.fromStaticSong(song)
 print(f"Now playing: {song.name}")
 
