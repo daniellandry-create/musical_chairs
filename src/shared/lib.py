@@ -1,8 +1,8 @@
 # Library of static songs
 
-from models import StaticNote, StaticSong, Lane
+from .models import StaticNote, StaticSong, Lane
 
-STATIC_LIBRARY: list[StaticSong] = [
+STATIC_LIBRARY: tuple[StaticSong] = (
     StaticSong(
         "Mary Had a Little Lamb",
         (
@@ -34,4 +34,4 @@ STATIC_LIBRARY: list[StaticSong] = [
             StaticNote(14000, Lane.A, 0),
         ),
     ),
-]
+)

@@ -1,8 +1,9 @@
-from dataclasses import dataclass
-from enum import Enum
+from dataclasses import dataclass, asdict
+from enum import IntEnum
 from collections import deque
+import json
 
-class Lane(Enum):
+class Lane(IntEnum):
     NONE = -1
     A = 0
     B = 1
@@ -42,6 +43,21 @@ class StaticSong:
     # - Can get the next potential note to be played with notes[-1]
     notes: tuple[StaticNote, ...]
 
+    def saveToJSON(self, fname: str):
+        with open(fname, "w") as f:
+            json.dump(asdict(self), f, indent=4)
+
+
+@dataclass
 class DisplayedSong:
+    # In note_bank, the next note is always at the end (reverse order of StaticSong)
     note_bank: list[DisplayedNote]
+    # Most recent notes in viewable_notes are also at the end
     viewable_notes: deque[DisplayedNote]
+
+    @classmethod
+    def fromStaticSong(cls, song: StaticSong):
+        note_bank = [DisplayedNote(static_note, True) for static_note in reversed(song.notes)]
+        viewable_notes = deque([])
+
+        return cls(note_bank, viewable_notes)
