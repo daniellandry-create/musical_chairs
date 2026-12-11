@@ -1,8 +1,12 @@
-from dataclasses import dataclass, field
-from enum import Enum
+from dataclasses import dataclass, field, asdict
+from enum import IntEnum
+from typing import Self
 from collections import deque
+import json
 
-class Lane(Enum):
+NS_PER_MIN = 60 * 10 ** 9
+
+class Lane(IntEnum):
     NONE = -1
     A = 0
     B = 1
@@ -42,6 +46,46 @@ class StaticSong:
     # - Can get the next potential note to be played with notes[-1]
     notes: tuple[StaticNote, ...]
 
+    @classmethod
+    def quantized(cls, song: Self, bpm: int, intervals: int):
+        ns_per_beat = NS_PER_MIN / bpm
+        ns_per_interval = ns_per_beat / intervals
+
+        notes = []
+
+        for note in song.notes:
+            quantized_timestamp = int(round(note.timestamp / ns_per_interval) * ns_per_interval + 0.5)
+            quantized_duration = int(round(note.duration / ns_per_interval) * ns_per_interval + 0.5)
+
+            notes.append(StaticNote(
+                quantized_timestamp,
+                note.lane,
+                quantized_duration
+            ))
+
+        return cls(song.name, tuple(notes))
+
+    @classmethod
+    def from_dict(cls, data):
+        return cls(
+            name=data["name"],
+            notes=tuple(
+                StaticNote(
+                    timestamp=note["timestamp"],
+                    lane=Lane(note["lane"]),
+                    duration=note["duration"],
+                )
+                for note in data["notes"]
+            ),
+        )
+
+    def saveToJSON(self, fname: str):
+        if not fname.endswith(".json"):
+            fname += ".json"
+
+        with open(fname, "w") as f:
+            json.dump(asdict(self), f, indent=4)
+
 @dataclass
 class DisplayedSong:
     # note_bank:
@@ -51,6 +95,13 @@ class DisplayedSong:
     # viewable_notes:
     # - Notes currently on screen, starts empty
     viewable_notes: deque[DisplayedNote] = field(default_factory=deque)
+
+    @classmethod
+    def fromStaticSong(cls, song: StaticSong):
+        note_bank = [DisplayedNote(static_note, True) for static_note in reversed(song.notes)]
+        viewable_notes = deque([])
+
+        return cls(note_bank, viewable_notes)
 
     @classmethod
     def create_displayedSong(cls, static_song: StaticSong) -> "DisplayedSong":
@@ -70,5 +121,4 @@ class DisplayedSong:
             if song_time_ms - (note.timestamp + note.duration) <= miss_window_ms:
                 break
             self.viewable_notes.popleft()
-
     

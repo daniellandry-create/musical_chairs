@@ -2,36 +2,16 @@
 
 from .models import StaticNote, StaticSong, Lane
 
-STATIC_LIBRARY: list[StaticSong] = [
-    StaticSong(
-        "Mary Had a Little Lamb",
-        (
-            StaticNote(14000, Lane.A, 0),
-            StaticNote(13500, Lane.B, 0),
-            StaticNote(13000, Lane.C, 0),
-            StaticNote(12500, Lane.B, 0),
-            StaticNote(12000, Lane.B, 0),
-            StaticNote(11500, Lane.A, 0),
-            StaticNote(11000, Lane.C, 0),
-            StaticNote(10500, Lane.C, 0),
-            StaticNote(10000, Lane.C, 0),
-            StaticNote(9500, Lane.B, 0),
-            StaticNote(9000, Lane.A, 0),
-            StaticNote(8500, Lane.B, 0),
-            StaticNote(8000, Lane.C, 0),
-            StaticNote(7000, Lane.D, 0),
-            StaticNote(6500, Lane.D, 0),
-            StaticNote(6000, Lane.C, 0),
-            StaticNote(5000, Lane.B, 0),
-            StaticNote(4500, Lane.B, 0),
-            StaticNote(4000, Lane.B, 0),
-            StaticNote(3000, Lane.C, 0),
-            StaticNote(2500, Lane.C, 0),
-            StaticNote(2000, Lane.C, 0),
-            StaticNote(1500, Lane.B, 0),
-            StaticNote(1000, Lane.A, 0),
-            StaticNote(500, Lane.B, 0),
-            StaticNote(0, Lane.C, 0),
-        ),
-    ),
-]
+from pathlib import Path
+import json
+
+# Get all songs saved as JSON
+json_dir = Path(__file__).resolve().parent / "song_jsons"
+json_files = list(json_dir.glob("*.json"))
+json_data = []
+
+for fname in json_files:
+    with open(fname, "r") as f:
+        json_data.append(json.load(f))
+
+STATIC_LIBRARY: tuple[StaticSong, ...] = tuple(StaticSong.from_dict(data) for data in json_data)
