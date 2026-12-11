@@ -1,4 +1,4 @@
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, field, asdict
 from enum import IntEnum
 from typing import Self
 from collections import deque
@@ -86,13 +86,15 @@ class StaticSong:
         with open(fname, "w") as f:
             json.dump(asdict(self), f, indent=4)
 
-
 @dataclass
 class DisplayedSong:
-    # In note_bank, the next note is always at the end (reverse order of StaticSong)
+    # note_bank:
+    # - Notes not yet on screen, sorted so the earliest timestamp is at the end
+    # - The next note to appear is note_bank[-1]; pop() removes it in O(1)
     note_bank: list[DisplayedNote]
-    # Most recent notes in viewable_notes are also at the end
-    viewable_notes: deque[DisplayedNote]
+    # viewable_notes:
+    # - Notes currently on screen, starts empty
+    viewable_notes: deque[DisplayedNote] = field(default_factory=deque)
 
     @classmethod
     def fromStaticSong(cls, song: StaticSong):
@@ -100,3 +102,23 @@ class DisplayedSong:
         viewable_notes = deque([])
 
         return cls(note_bank, viewable_notes)
+
+    @classmethod
+    def create_displayedSong(cls, static_song: StaticSong) -> "DisplayedSong":
+        return cls([DisplayedNote(n) for n in static_song.notes])
+
+    def spawn_notes(self, song_time_ms: int, lead_time_ms: int) -> None:
+        # Move notes from the bank onto the screen once they are within
+        # lead_time_ms of being hit (timestamp - lead_time <= current song time)
+        while self.note_bank and self.note_bank[-1].static_note.timestamp - lead_time_ms <= song_time_ms:
+            self.viewable_notes.append(self.note_bank.pop())
+
+    def drop_passed_notes(self, song_time_ms: int, miss_window_ms: int) -> None:
+        # Remove notes more than miss_window_ms past their hit time (plus any hold).
+        # viewable_notes is in time order, so the oldest note is always on the left.
+        while self.viewable_notes:
+            note = self.viewable_notes[0].static_note
+            if song_time_ms - (note.timestamp + note.duration) <= miss_window_ms:
+                break
+            self.viewable_notes.popleft()
+    
