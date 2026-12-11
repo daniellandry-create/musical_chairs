@@ -65,6 +65,20 @@ class StaticSong:
 
         return cls(song.name, tuple(notes))
 
+    @classmethod
+    def from_dict(cls, data):
+        return cls(
+            name=data["name"],
+            notes=tuple(
+                StaticNote(
+                    timestamp=note["timestamp"],
+                    lane=Lane(note["lane"]),
+                    duration=note["duration"],
+                )
+                for note in data["notes"]
+            ),
+        )
+
     def saveToJSON(self, fname: str):
         if not fname.endswith(".json"):
             fname += ".json"

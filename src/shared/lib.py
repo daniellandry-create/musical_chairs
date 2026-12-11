@@ -14,4 +14,4 @@ for fname in json_files:
     with open(fname, "r") as f:
         json_data.append(json.load(f))
 
-STATIC_LIBRARY: tuple[StaticSong, ...] = tuple(StaticSong(**data) for data in json_data)
+STATIC_LIBRARY: tuple[StaticSong, ...] = tuple(StaticSong.from_dict(data) for data in json_data)

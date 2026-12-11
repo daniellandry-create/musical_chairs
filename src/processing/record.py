@@ -171,7 +171,7 @@ def simpleShowSong(static_song: StaticSong, song_file: str):
 if __name__ == "__main__":
     song_name = input("Song name: ")
     song_file = input("Song file (.mp3): ")
-
+    
     song = recordSong(song_name, song_file)
 
     clearConsole()
@@ -182,7 +182,9 @@ if __name__ == "__main__":
         intervals = int(input("Intervals: "))
         song = StaticSong.quantized(song, bpm, intervals)
 
-    simpleShowSong(song, song_file)
+    if input("Show song? (y/n)\n") == "y":
+        simpleShowSong(song, song_file)
+        input("Done playing song (press enter)")
 
     if input("Save to JSON? (y/n)\n") == "y":
         fname = input("fname: ")
