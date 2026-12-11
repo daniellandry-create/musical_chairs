@@ -28,14 +28,14 @@ def spaceUnblock(key):
 # Uses keys a, s, d, f for lanes A-D
 # Pressing space again ends the recording
 # Returns the recording as a StaticSong
-def recordSong(name: str) -> StaticSong:
+def recordSong(name: str, song_file: str) -> StaticSong:
     curr_song: list[StaticNote] = []
     song_started = False
     start_time = 0
 
     # Load song audio
     pygame.mixer.init()
-    pygame.mixer.music.load(str(MP3_DIR / "eye_of_the_tiger.mp3"))
+    pygame.mixer.music.load(str(MP3_DIR / song_file))
 
     def recordOnPress(key):
         nonlocal song_started, start_time
@@ -101,13 +101,13 @@ class DisplayState:
 
 # Plays back a simple song, showing when lanes are meant to be pressed
 # Using the "_" and "o" characters in the console
-def simpleShowSong(static_song: StaticSong):
+def simpleShowSong(static_song: StaticSong, song_file: str):
     # Create a mutable deque version of the song
     song = DisplayedSong.fromStaticSong(static_song)
 
     # Load song audio
     pygame.mixer.init()
-    pygame.mixer.music.load(str(MP3_DIR / "eye_of_the_tiger.mp3"))
+    pygame.mixer.music.load(str(MP3_DIR / song_file))
 
     print("Press space to display the song")
 
@@ -170,8 +170,19 @@ def simpleShowSong(static_song: StaticSong):
 
 if __name__ == "__main__":
     song_name = input("Song name: ")
-    song = recordSong(song_name)
-    simpleShowSong(song)
+    song_file = input("Song file (.mp3): ")
+
+    song = recordSong(song_name, song_file)
+
+    clearConsole()
+    input("Song recorded! (press enter)")
+
+    if input("Quantize? (y/n)\n") == "y":
+        bpm = int(input("BPM: "))
+        intervals = int(input("Intervals: "))
+        song = StaticSong.quantized(song, bpm, intervals)
+
+    simpleShowSong(song, song_file)
 
     if input("Save to JSON? (y/n)\n") == "y":
         fname = input("fname: ")
