@@ -1,0 +1,900 @@
+{
+    "name": "Eye of the Tiger (Unquantized)",
+    "notes": [
+        {
+            "timestamp": 9560935000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 10628163000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 11062542000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 11475922000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 12841289000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 13237049000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 13636420000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 15054679000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 15442253000,
+            "lane": 0,
+            "duration": 0
+        },
+        {
+            "timestamp": 15852219000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 18378936000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 19500678000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 19883602000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 20314890000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 22024695000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 22493198000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 22823271000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 24033290000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 24302931000,
+            "lane": 0,
+            "duration": 0
+        },
+        {
+            "timestamp": 24734175000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 27179598000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 28357388000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 28777504000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 29173612000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 30576560000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 31049435000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 31393600000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 32719697000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 33127508000,
+            "lane": 0,
+            "duration": 0
+        },
+        {
+            "timestamp": 33522317000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 36025514000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 37183928000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 37604709000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 37992069000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 39393736000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 39814148000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 40187960000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 41547931000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 41965725000,
+            "lane": 0,
+            "duration": 0
+        },
+        {
+            "timestamp": 42376420000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 44877710000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 49301463000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 51517572000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 53717800000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 55908916000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 58092688000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 60328005000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 62530971000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 64718624000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 66926682000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 69119497000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 71351158000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 73551517000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 75694367000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 77984465000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 80170449000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 82357981000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 83768928000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 84169731000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 86822927000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 87870811000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 88997829000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 91204463000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 91754046000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 93364581000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 95611858000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 96684567000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 97911119000,
+            "lane": 0,
+            "duration": 0
+        },
+        {
+            "timestamp": 98216588000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 98541307000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 98879250000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 99262673000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 99622994000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 99996296000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 102151939000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 103314380000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 104431845000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 105545948000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 106673762000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 111064656000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 113268372000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 115453468000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 117723436000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 119897386000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 122093447000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 123444074000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 123865998000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 126513779000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 127571995000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 128696886000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 130871633000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 131422217000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 133022236000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 135296678000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 136418088000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 137490980000,
+            "lane": 0,
+            "duration": 0
+        },
+        {
+            "timestamp": 137833999000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 138184922000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 138477770000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 138905742000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 139286663000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 139624347000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 150801084000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 153026536000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 155221749000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 157365482000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 158846482000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 159146131000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 161789441000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 164005286000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 166185300000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 167535166000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 167947675000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 170578991000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 171686236000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 172841066000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 175024612000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 175562931000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 177211277000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 179426821000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 180494177000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 181606650000,
+            "lane": 0,
+            "duration": 0
+        },
+        {
+            "timestamp": 181963584000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 182309975000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 182672704000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 183057505000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 183402779000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 183804599000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 185968652000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 192737094000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 193847252000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 194283582000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 194628510000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 195977963000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 196376639000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 196790438000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 198195531000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 198608399000,
+            "lane": 0,
+            "duration": 0
+        },
+        {
+            "timestamp": 198998440000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 201475761000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 202677261000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 203163226000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 203493343000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 204835191000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 205280502000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 205679393000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 207038973000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 207457401000,
+            "lane": 0,
+            "duration": 0
+        },
+        {
+            "timestamp": 207822789000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 210231818000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 211443368000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 211885179000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 212280854000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 213663244000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 214078256000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 214442730000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 215806062000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 216230538000,
+            "lane": 0,
+            "duration": 0
+        },
+        {
+            "timestamp": 216613154000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 219104758000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 220282576000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 220693663000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 221069667000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 222406114000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 222838970000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 223253666000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 224603895000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 225032861000,
+            "lane": 0,
+            "duration": 0
+        },
+        {
+            "timestamp": 225424600000,
+            "lane": 1,
+            "duration": 0
+        },
+        {
+            "timestamp": 227912047000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 229064267000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 229481625000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 229818971000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 231171500000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 231614672000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 232020665000,
+            "lane": 3,
+            "duration": 0
+        },
+        {
+            "timestamp": 233422760000,
+            "lane": 2,
+            "duration": 0
+        },
+        {
+            "timestamp": 233834446000,
+            "lane": 0,
+            "duration": 0
+        },
+        {
+            "timestamp": 234187911000,
+            "lane": 1,
+            "duration": 0
+        }
+    ]
+}
