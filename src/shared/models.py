@@ -6,6 +6,10 @@ import json
 
 NS_PER_MIN = 60 * 10 ** 9
 
+# ----------------------------------------
+# Song Datatypes
+# ----------------------------------------
+
 class Lane(IntEnum):
     NONE = -1
     A = 0
@@ -30,6 +34,9 @@ class StaticNote:
     # - Corresponds to how long the "tail" of the note should be visually
     # - Duration = 0 means no tail, no extra points for holding the note
     duration: int
+    # id:
+    # - Unique id within the song of this note
+    id: int
 
 @dataclass
 class DisplayedNote:
@@ -60,7 +67,8 @@ class StaticSong:
             notes.append(StaticNote(
                 quantized_timestamp,
                 note.lane,
-                quantized_duration
+                quantized_duration,
+                note.id
             ))
 
         return cls(song.name, tuple(notes))
@@ -74,6 +82,7 @@ class StaticSong:
                     timestamp=note["timestamp"],
                     lane=Lane(note["lane"]),
                     duration=note["duration"],
+                    id=note["id"]
                 )
                 for note in data["notes"]
             ),
@@ -121,4 +130,94 @@ class DisplayedSong:
             if song_time_ms - (note.timestamp + note.duration) <= miss_window_ms:
                 break
             self.viewable_notes.popleft()
-    
+
+@dataclass
+class ProcessedSong:
+    # One stack per lane with the notes to be played, in order
+    lanes: list[list[StaticNote]]
+
+    @classmethod
+    def fromStaticSong(cls, song: StaticSong):
+        # Create an empty stack for each of the four lanes
+        lanes = [[] for _ in range(4)]
+
+        # Reverse the notes of the song, so that way the last notes get
+        # pushed to the stack first
+        for note in reversed(song.notes):
+            if note.lane != Lane.NONE:
+                lanes[note.lane].append(note)
+
+        return cls(lanes)
+
+# ----------------------------------------
+# Game State Datatypes
+# ----------------------------------------
+
+class HitType(IntEnum):
+    NICE = 0
+    GREAT = 1
+    PERFECT = 2
+    MISS = 3
+
+@dataclass
+class LaneState:
+    # Whether the button in the lane is pressed or not
+    pressed: bool = False
+    # Time in nanoseconds to end a hit animation
+    hit_animation_end_ns: int = 0
+    # Type of the hit animation in this lane
+    hit_type: HitType = HitType.MISS
+
+@dataclass
+class GameState:
+    # If the game is currently active
+    active: bool = False
+    # Current score earned
+    score: int = 0
+
+    # Lane that the chair is currently hovering over
+    hovered_lane: Lane = Lane.NONE
+    # What to display in each of the lanes currently
+    lane_states: list[LaneState] = field(default_factory=lambda: [LaneState() for _ in range(4)])
+
+    # IDs of notes that have been hit and should be hidden
+    hide_ids: list[int] = field(default_factory=list)
+
+# ----------------------------------------
+# ESP32 Message Datatypes
+# ----------------------------------------
+
+@dataclass(frozen=True)
+class SongInputMessage:
+    # What lane the chair is pointing towards
+    lane: Lane
+    # Whether the button is pressed or not
+    pressed: bool
+    # (Event) Whether a button was just pressed
+    event_pressed: bool
+    # (Event) Whether a button was just released
+    event_released: bool
+    # What time the message was received at
+    received_time_ns: int
+    # IP address of the ESP32 that sent the message
+    sender_address: tuple[str, int]
+
+class BuzzLocation(IntEnum):
+    NONE = 0
+    ARM = 1
+    BACK = 2
+
+class BuzzType(IntEnum):
+    NICE = 0
+    GREAT = 1
+    PERFECT = 2
+    MISS = 3
+
+@dataclass(frozen=True)
+class ResponseMessage:
+    # What ESP32 address the message should be sent to
+    address: tuple[str, int]
+    # Where a buzz should be played
+    buzz_location: BuzzLocation
+    # What type of buzz should be played
+    buzz_type: BuzzType

@@ -32,13 +32,14 @@ def recordSong(name: str, song_file: str) -> StaticSong:
     curr_song: list[StaticNote] = []
     song_started = False
     start_time = 0
+    curr_id = 0
 
     # Load song audio
     pygame.mixer.init()
     pygame.mixer.music.load(str(MP3_DIR / song_file))
 
     def recordOnPress(key):
-        nonlocal song_started, start_time
+        nonlocal song_started, start_time, curr_id
 
         if song_started:
             curr_time = (time.time_ns() - start_time) // TIME_SCALE_FACTOR
@@ -62,10 +63,12 @@ def recordSong(name: str, song_file: str) -> StaticSong:
                     note = StaticNote(
                         curr_time,
                         lane,
-                        0
+                        0,
+                        curr_id
                     )
 
                     curr_song.append(note)
+                    curr_id += 1
             except:
                 pass
         if key == Key.space:
