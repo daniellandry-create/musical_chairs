@@ -2,8 +2,9 @@ from .song_processor import SongProcessor
 from .esp_handler import ESPHandler
 from .record import spaceUnblock
 
-from src.shared.models import GameState, SongInputMessage, ResponseMessage
+from src.shared.models import GameState
 from src.shared.lib import STATIC_LIBRARY
+from src.graphics.main import play_level
 
 import threading
 from queue import Queue
@@ -62,21 +63,20 @@ if __name__ == "__main__":
     esp_receive_thread = threading.Thread(target=esp_handler.run_receive, daemon=True)
     esp_send_thread = threading.Thread(target=esp_handler.run_send, daemon=True)
     song_processor_thread = threading.Thread(target=song_processor.runSongProcessing, args=(song_start_time_ns,), daemon=True)
-    song_play_thread = threading.Thread(target=play_song, args=(song_start_time_ns, song_play_stop_event), daemon=True)
+    #song_play_thread = threading.Thread(target=play_song, args=(song_start_time_ns, song_play_stop_event), daemon=True)
 
     esp_receive_thread.start()
     esp_send_thread.start()
     song_processor_thread.start()
-    song_play_thread.start()
+    #song_play_thread.start()
 
-    with keyboard.Listener(on_press=spaceUnblock) as listener:
-        listener.join()
+    play_level(song_start_time_ns)
 
     # Stop the threads
     esp_handler.stop_receiving.set()
     esp_handler.message_send_queue.put(None)
     game_state.active = False
-    song_play_stop_event.set()
+    #song_play_stop_event.set()
 
     time.sleep(3)
 
