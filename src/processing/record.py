@@ -1,5 +1,4 @@
 from src.shared.models import StaticNote, StaticSong, DisplayedSong, Lane
-from src.shared.lib import STATIC_LIBRARY
 
 from pynput import keyboard
 from pynput.keyboard import Key

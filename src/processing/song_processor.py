@@ -1,15 +1,13 @@
 from src.shared.models import StaticSong, StaticNote, ProcessedSong, GameState, SongInputMessage, Lane, HitType, ResponseMessage, BuzzType, BuzzLocation
 
 import threading
-import time
-from collections import deque
 from queue import Queue, Empty
 
 # Amount of time on both ends (before and after) a note's timestamp to be categorized
 # as the three types of hits
-NICE_RADIUS_NS = 5 * 10 ** 8 # 0.5 seconds
-GREAT_RADIUS_NS = 25 * 10 ** 7 # 0.25 seconds
-PERFECT_RADIUS_NS = 10 ** 8 # 0.1 seconds
+NICE_RADIUS_NS = 10 ** 8 # 0.1 seconds
+GREAT_RADIUS_NS = 7 * 10 ** 7 # 0.07 seconds
+PERFECT_RADIUS_NS = 4 * 10 ** 7 # 0.04 seconds
 
 # Points/deductions for NICE, GREAT, PERFECT, and MISS, in order
 HIT_POINTS = (100, 200, 500, -25)

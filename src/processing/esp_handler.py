@@ -5,7 +5,6 @@ import socket
 import threading
 import struct
 import time
-from collections import deque
 from enum import Enum
 from queue import Queue
 
@@ -88,9 +87,11 @@ class ESPHandler:
 
         print(f"ESPHandler intialized : {get_ip_address()}:{self.udp_port}")
 
-    def run_receive(self, ):
+    def run_receive(self):
         # Run the ESPHandler receive loop indefinitely, constantly checking for new UDP messages and
         # forwarding them to the correct queue
+
+        print("Running receiver")
 
         while not self.stop_receiving.is_set():
             # Waits until one UDP packet arrives on the socket, then returns that packet’s contents and sender’s address.
@@ -99,6 +100,7 @@ class ESPHandler:
             except socket.timeout:
                 continue
 
+            print("Received message")
     
             # Ignore malformed packets
             if len(data) != self.udp_data_size:
@@ -118,7 +120,7 @@ class ESPHandler:
             lane = Lane(lane_int)
 
             # Debug log
-            # print(f"Received from {addr}:\n  - Lane {lane}\n  - Pressed? {pressed}\n  - Press Event? {event_pressed}\n  - Release Event? {event_released}")
+            print(f"Received from {addr}:\n  - Lane {lane}\n  - Pressed? {pressed}\n  - Press Event? {event_pressed}\n  - Release Event? {event_released}")
 
             # Check the current game state to determine how to interpret the message and which queue to populate it in
             message_type: MessageType = MessageType.NONE
@@ -149,6 +151,8 @@ class ESPHandler:
     def run_send(self):
         # Run the ESPHandler send loop indefinitely, constantly checking for new response messages and
         # forwarding them via UDP
+
+        print("Run send")
 
         while True:
             message = self.message_send_queue.get()
