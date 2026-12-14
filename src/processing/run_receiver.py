@@ -70,7 +70,7 @@ if __name__ == "__main__":
     song_processor_thread.start()
     #song_play_thread.start()
 
-    play_level(song_start_time_ns)
+    play_level(song_start_time_ns, game_state, game_state_lock)
 
     # Stop the threads
     esp_handler.stop_receiving.set()

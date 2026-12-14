@@ -158,13 +158,11 @@ class SongProcessor:
                 # If there was a hit, mark the note to be removed from the display
                 if hit_type != HitType.MISS:
                     self.game_state.hide_ids.append(hide_id)
-                # Update the hit type for a lane, so long as its current animation has ended
-                # Otherwise, suppress the animation
+                # Update the hit type for a lane, replacing any animation still playing
+                # so that the display always reflects the latest press
                 lane_state = self.game_state.lane_states[song_input_message.lane]
-
-                if lane_state.hit_animation_end_ns <= message_time_ns:
-                    lane_state.hit_type = hit_type
-                    lane_state.hit_animation_end_ns = message_time_ns + ANIMATION_DURATION_NS
+                lane_state.hit_type = hit_type
+                lane_state.hit_animation_end_ns = message_time_ns + ANIMATION_DURATION_NS
 
         # Update persistent state
         self.last_lane = song_input_message.lane

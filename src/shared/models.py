@@ -165,8 +165,8 @@ class LaneState:
     pressed: bool = False
     # Time in nanoseconds to end a hit animation
     hit_animation_end_ns: int = 0
-    # Type of the hit animation in this lane
-    hit_type: HitType = HitType.MISS
+    # Type of the hit animation in this lane (None until the lane's first press)
+    hit_type: HitType | None = None
 
 @dataclass
 class GameState:
