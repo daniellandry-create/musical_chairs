@@ -7,7 +7,7 @@ import json
 
 # Get all songs saved as JSON
 json_dir = Path(__file__).resolve().parent / "song_jsons"
-json_files = list(json_dir.glob("*.json"))
+json_files = sorted(json_dir.glob("*.json"))  # sorted, so songs are always listed in the same order
 json_data = []
 
 for fname in json_files:

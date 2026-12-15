@@ -91,7 +91,7 @@ def recordSong(name: str, song_file: str) -> StaticSong:
     # Stop song audio
     pygame.mixer.music.stop()
 
-    return StaticSong(name, tuple(curr_song))
+    return StaticSong(name, tuple(curr_song), audio_file=song_file)
 
 @dataclass
 class DisplayState:
