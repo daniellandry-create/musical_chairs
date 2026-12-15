@@ -3,8 +3,8 @@ from .esp_handler import ESPHandler
 from .record import spaceUnblock
 
 from src.shared.models import GameState
-from src.shared.lib import STATIC_LIBRARY
 from src.graphics.main import play_level
+from src.graphics.menu import run_menu
 
 import threading
 from queue import Queue
@@ -31,7 +31,18 @@ def play_song(song_start_time_ns, stop_event: threading.Event):
         time.sleep(0.2)
 
 if __name__ == "__main__":
+    # Choose a song before anything starts listening for input, so presses made
+    # in the menu aren't scored once the song begins
+    menu_choice = run_menu()
+
+    if menu_choice is None:
+        pygame.quit()
+        raise SystemExit
+
+    song, num_players = menu_choice
+
     game_state = GameState()
+    game_state.num_players = num_players
     game_state_lock = threading.Lock()
     song_input_messages = Queue()
     message_send_queue = Queue()
@@ -58,7 +69,7 @@ if __name__ == "__main__":
 
     song_start_time_ns = time.monotonic_ns() + START_TIME_DELAY_NS
 
-    song_processor.initSongProcessing(STATIC_LIBRARY[1])
+    song_processor.initSongProcessing(song)
 
     esp_receive_thread = threading.Thread(target=esp_handler.run_receive, daemon=True)
     esp_send_thread = threading.Thread(target=esp_handler.run_send, daemon=True)
@@ -70,7 +81,7 @@ if __name__ == "__main__":
     song_processor_thread.start()
     #song_play_thread.start()
 
-    play_level(song_start_time_ns)
+    play_level(song, song_start_time_ns, game_state, game_state_lock)
 
     # Stop the threads
     esp_handler.stop_receiving.set()
