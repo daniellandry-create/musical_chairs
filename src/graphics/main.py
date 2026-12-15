@@ -1,5 +1,4 @@
 from src.shared.models import StaticNote, StaticSong, DisplayedSong, DisplayedNote, Lane, GameState, HitType
-from src.shared.lib import STATIC_LIBRARY
 from src.processing.song_processor import ANIMATION_DURATION_NS
 import pygame
 from dataclasses import replace
@@ -53,18 +52,26 @@ def to_perspective(t):
     inv_near = 1.0 / Z_NEAR
     return (inv_z - inv_far) / (inv_near - inv_far)
 
+def track_progress(timestamp, song_time_ns):
+    # Linear progress of something due at timestamp: 0.0 at the top, 1.0 at the hit line,
+    # slightly above 1.0 while inside the miss window
+    return max(0.0, 1 - (timestamp - song_time_ns) / TRAVEL_TIME_NS)
+
+def track_position(lane, t):
+    # Screen position of a point in a lane at linear progress t.
+    # One perspective value drives position, and size follows from position.
+    p = to_perspective(t)
+    return lerp(TOP_LANES_X[lane], BOTTOM_LANES_X[lane], p), lerp(TOP_Y, BOTTOM_Y, p)
+
 def draw_note(displayed_note, song_time_ns):
     note = displayed_note.static_note
-    time_until_hit_ns = note.timestamp - song_time_ns
-    # Linear progress: 0.0 at the top, 1.0 at the hit line,
-    # slightly above 1.0 while inside the miss window
-    t = max(0.0, 1 - time_until_hit_ns / TRAVEL_TIME_NS)
-    # One perspective value drives position, and size follows from position
-    p = to_perspective(t)
-
+    t = track_progress(note.timestamp, song_time_ns)
+    # A missed extended note stays on the track until its tail ends, but its head goes
+    # off like any other note once past the miss window
+    if t > MAX_PROGRESS:
+        return
     lane = note.lane.value
-    x = lerp(TOP_LANES_X[lane], BOTTOM_LANES_X[lane], p)
-    y = lerp(TOP_Y, BOTTOM_Y, p)
+    x, y = track_position(lane, t)
 
     # Pick this lane's color, then size it to the lane width at its current height,
     # keeping the image's aspect ratio
@@ -74,6 +81,57 @@ def draw_note(displayed_note, song_time_ns):
     img = pygame.transform.smoothscale(base, (note_w, note_h))
     img.set_alpha(t*255)
     screen.blit(img, img.get_rect(center=(x, y)))  # centered on the lane, not top-left
+
+def make_tail_end_image(lane):
+    # Build the marker at the end of an extended note's tail: a flat disc in the lane's
+    # color with a white rim, at the widest it can get (like the note images)
+    width = round(MAX_NOTE_WIDTH * TAIL_END_FILL)
+    radius = width * ZONE_SUPERSAMPLE // 2
+    image = pygame.Surface((radius * 2, radius * 2), pygame.SRCALPHA)
+    pygame.draw.circle(image, LANE_COLORS[lane], (radius, radius), radius)
+    pygame.draw.circle(image, (255, 255, 255), (radius, radius), radius, width=max(1, round(radius * 0.16)))
+    return pygame.transform.smoothscale(image, (width, round(width * ZONE_ASPECT)))
+
+def draw_tail(displayed_note, song_time_ns):
+    # Draw an extended note's tail: a path down the middle of its lane from the note to
+    # a marker showing when to release. While the note is held (its head was hit),
+    # the tail starts at the hit line, so it looks like it's being used up.
+    note = displayed_note.static_note
+    if note.duration <= 0 or not displayed_note.tail_display:
+        return
+
+    held = not displayed_note.display
+    # If the head was missed, the tail stops at the end of the miss window and runs out there
+    t_start = 1.0 if held else min(MAX_PROGRESS, track_progress(note.timestamp, song_time_ns))
+    t_end = track_progress(note.timestamp + note.duration, song_time_ns)
+    lane = note.lane.value
+    color = tuple(round(lerp(c, 255, TAIL_HELD_WHITEN)) for c in LANE_COLORS[lane]) if held else LANE_COLORS[lane]
+
+    if t_end < t_start:
+        # The path is drawn as slices, each faded like a note at that point on the track
+        edges = []  # (y, left x, right x, alpha) down the tail
+        for i in range(TAIL_SLICES + 1):
+            t = lerp(t_end, t_start, i / TAIL_SLICES)
+            x, y = track_position(lane, t)
+            half_width = lane_width_px(y / HEIGHT) * TAIL_LANE_FILL / 2
+            edges.append((y, x - half_width, x + half_width, round(min(1.0, t) * TAIL_ALPHA)))
+
+        left = math.floor(min(e[1] for e in edges)) - 1
+        top = math.floor(edges[0][0]) - 1
+        image = pygame.Surface((math.ceil(max(e[2] for e in edges)) + 2 - left, math.ceil(edges[-1][0]) + 2 - top), pygame.SRCALPHA)
+        for (y0, l0, r0, a0), (y1, l1, r1, _) in zip(edges, edges[1:]):
+            # Drawn on a surface of its own, so where neighboring slices overlap they don't double up
+            points = [(l0 - left, y0 - top), (r0 - left, y0 - top), (r1 - left, y1 - top), (l1 - left, y1 - top)]
+            pygame.draw.polygon(image, (*color, a0), points)
+        screen.blit(image, (left, top))
+
+    # The end marker, sized and faded like a note at the same point
+    x, y = track_position(lane, t_end)
+    base = tail_end_bases[note.lane]
+    marker_w = max(1, round(lane_width_px(y / HEIGHT) * NOTE_LANE_FILL * TAIL_END_FILL))
+    marker = pygame.transform.smoothscale(base, (marker_w, max(1, round(marker_w * base.get_height() / base.get_width()))))
+    marker.set_alpha(min(1.0, t_end) * 255)
+    screen.blit(marker, marker.get_rect(center=(x, y)))
 
 def make_zone_image(ring_color, fill_color, fill_alpha, glow):
     # Build a timing zone: a ring lying flat on the track that a note fits exactly inside,
@@ -174,12 +232,15 @@ def draw_hit_labels(lane_states, song_time_ns):
         label.set_alpha(round(255 * (1 - fade)))
         screen.blit(label, label.get_rect(center=(HIT_LABEL_LANES_X[lane], HIT_LABEL_Y * HEIGHT)))
 
-def hide_hit_notes(displayed_song, hit_ids):
-    # Stop drawing notes the player has hit. They stay in viewable_notes until
-    # drop_passed_notes removes them, like any other note.
+def hide_hit_notes(displayed_song, hit_ids, release_ids):
+    # Stop drawing notes the player has hit, and the tails of extended notes they have
+    # released. They stay in viewable_notes until drop_passed_notes removes them, like
+    # any other note.
     for displayed_note in displayed_song.viewable_notes:
         if displayed_note.static_note.id in hit_ids:
             displayed_note.display = False
+        if displayed_note.static_note.id in release_ids:
+            displayed_note.tail_display = False
 
 class ScoreDisplay:
     # Draws the score at the top of the screen, bulging whenever it changes
@@ -253,6 +314,7 @@ Z_FAR = 4.5  # Increase for a steeper camera angle
 
 TRAVEL_TIME_NS = 2_000_000_000  # Time from TOP_Y to BOTTOM_Y
 MISS_WINDOW_NS = 150_000_000  # Time past the end of a note before removing it
+MAX_PROGRESS = 1 + MISS_WINDOW_NS / TRAVEL_TIME_NS  # Furthest past the hit line anything is drawn
 
 # Note width as a fraction of its lane's width (1.0 = edge to edge). The track narrows with
 # distance, so much above this the far side of the outer timing zones crosses the track edge.
@@ -300,6 +362,14 @@ lit_zones = {lane: make_zone_image((255, 255, 255), c, 110, True) for lane, c in
 hit_zones = {lane: make_zone_image(HIT_COLOR, HIT_COLOR, 110, True) for lane in LANE_COLORS}
 miss_zones = {lane: make_zone_image(MISS_COLOR, MISS_COLOR, 110, True) for lane in LANE_COLORS}
 
+# Extended note tails
+TAIL_LANE_FILL = 0.22     # Width of the path as a fraction of its lane's width
+TAIL_ALPHA = 200          # Opacity of the path (0-255)
+TAIL_HELD_WHITEN = 0.45   # How much whiter the path gets while the note is held (0.0-1.0)
+TAIL_END_FILL = 0.42      # Width of the end marker as a fraction of a note's width
+TAIL_SLICES = 12          # Pieces the path is drawn in, for fading towards the top of the track
+tail_end_bases = {lane: make_tail_end_image(lane) for lane in LANE_COLORS}
+
 # Lane zones: the panels behind the timing zones showing which lane the chair is pointed at
 LANE_ZONE_TOP = 0.845     # Top and bottom of the panels, as fractions of screen height
 LANE_ZONE_BOTTOM = 1.0
@@ -337,8 +407,7 @@ SCORE_PANEL_SIZE = (round(HEIGHT * 0.32), round(HEIGHT * 0.13))
 SCORE_LABEL_FONT = pygame.font.Font(None, round(HEIGHT * 0.035))
 SCORE_FONT = pygame.font.Font(None, round(HEIGHT * 0.085 * SCORE_BULGE_SCALE))
 
-def play_level(song_start_time_ns, game_state: GameState, game_state_lock: threading.Lock):
-    song = STATIC_LIBRARY[1]
+def play_level(song: StaticSong, song_start_time_ns, game_state: GameState, game_state_lock: threading.Lock):
     displayed_song = DisplayedSong.fromStaticSong(song)
     score_display = ScoreDisplay()
     print(f"Now playing: {song.name}")
@@ -349,7 +418,10 @@ def play_level(song_start_time_ns, game_state: GameState, game_state_lock: threa
     MP3_DIR = Path(__file__).resolve().parent.parent / "processing" / "mp3s"
 
     pygame.mixer.init()
-    pygame.mixer.music.load(str(MP3_DIR / "eye_of_the_tiger.mp3"))
+    if song.audio_file:
+        pygame.mixer.music.load(str(MP3_DIR / song.audio_file))
+    else:
+        print(f"No audio file set for {song.name}, playing without music")
 
     while running:
         # poll for events
@@ -363,7 +435,7 @@ def play_level(song_start_time_ns, game_state: GameState, game_state_lock: threa
 
         song_time_ns = time.monotonic_ns() - song_start_time_ns
 
-        if not started_song and song_time_ns > 0:
+        if not started_song and song_time_ns > 0 and song.audio_file:
             pygame.mixer.music.play()
             started_song = True
 
@@ -377,11 +449,13 @@ def play_level(song_start_time_ns, game_state: GameState, game_state_lock: threa
         with game_state_lock:
             lane_states = [replace(lane_state) for lane_state in game_state.lane_states]
             score = game_state.score
-            # Take the newly hit notes off the list, so each is only handled once
+            # Take the newly hit and released notes off the lists, so each is only handled once
             hit_ids = set(game_state.hide_ids)
             game_state.hide_ids.clear()
+            release_ids = set(game_state.release_ids)
+            game_state.release_ids.clear()
 
-        hide_hit_notes(displayed_song, hit_ids)
+        hide_hit_notes(displayed_song, hit_ids, release_ids)
 
         # Placeholder: no lane is lit until the chair's rotation is hooked up. Then pass in
         # game_state.hovered_lane (copied under the lock above) instead of Lane.NONE.
@@ -389,6 +463,10 @@ def play_level(song_start_time_ns, game_state: GameState, game_state_lock: threa
 
         # Drawn before the notes so they pass over the zones
         draw_timing_zones(lane_states, song_time_ns)
+
+        # Tails go under all the notes. Far ones first, so nearer ones are drawn on top.
+        for displayed_note in reversed(displayed_song.viewable_notes):
+            draw_tail(displayed_note, song_time_ns)
 
         # Draw far notes first so nearer (bigger) notes are drawn on top of them
         for displayed_note in reversed(displayed_song.viewable_notes):

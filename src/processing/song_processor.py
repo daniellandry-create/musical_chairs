@@ -29,10 +29,18 @@ def checkHit(target_ns: int, candidate_ns: int) -> HitType:
 
     return HitType.MISS
 
+def getExtendedNotePoints(target_ns: int, candidate_ns: int, note_duration) -> HitType:
+    diff = target_ns - candidate_ns
+    score = ratio * HIT_POINTS[HitType.PERFECT]
+    return max(score )
+
 class SongProcessor:
     song: ProcessedSong
 
     last_lane: Lane
+
+    # Per lane, the extended note whose head was hit and is being held (None if there isn't one)
+    held_notes: list[StaticNote | None]
 
     game_state: GameState
     game_state_lock: threading.Lock
@@ -51,6 +59,8 @@ class SongProcessor:
 
         self.last_lane = Lane.NONE
 
+        self.held_notes = [None] * 4
+
         self.game_state = game_state
         self.game_state_lock = game_state_lock
 
@@ -61,6 +71,7 @@ class SongProcessor:
         # Prepare a static song to be processed by creating a ProcessedSong object
         # (separate the song by lane) and setting it as the song attribute
         self.song = ProcessedSong.fromStaticSong(static_song)
+        self.held_notes = [None] * 4
 
     def runSongProcessing(self, song_start_time_ns: int):
         # As long as there is a currently loaded ProcessedSong and the song is active
@@ -93,19 +104,21 @@ class SongProcessor:
 
     # Update the game state based on the song_input_message, using ProcessedSong
     def processSongInputMessage(self, song_input_message: SongInputMessage, song_start_time_ns: int):
-        hit_type: HitType = HitType.MISS # Type of hit to display, if the button was pressed
+        hit_type: HitType = HitType.MISS # Type of hit to display, if the button was pressed or released
         new_points: int = 0 # Points to add/subtract from the score
-        press_event: bool = False # Whether or not there was a press event for this message
-        hide_id: int = 0 # ID of the note to hide if it was hit
+        timed_event: bool = False # Whether this message is a press, or a release of an extended note, to be scored
+        hit_note: StaticNote | None = None # The note whose head was hit by a press
+        release_id: int | None = None # ID of the extended note whose hold ended with a release
 
+        lane = song_input_message.lane
         message_time_ns = song_input_message.received_time_ns - song_start_time_ns # Time local to the song start
 
         # Check if there was a press
-        if song_input_message.event_pressed and song_input_message.lane != Lane.NONE:
-            press_event = True
+        if song_input_message.event_pressed and lane != Lane.NONE:
+            timed_event = True
 
             # Check if the press was a hit
-            lane_notes = self.song.lanes[song_input_message.lane]
+            lane_notes = self.song.lanes[lane]
 
             # Remove notes until the time of the press is less than the time of the next note
             prior_note: StaticNote | None = None
@@ -116,7 +129,8 @@ class SongProcessor:
             # Check the prior note for a hit
             if prior_note is not None:
                 hit_type = checkHit(prior_note.timestamp, message_time_ns)
-                hide_id = prior_note.id
+                if hit_type != HitType.MISS:
+                    hit_note = prior_note
 
             # If prior note was not hit, check the next note (if it exists)
             if lane_notes and hit_type == HitType.MISS:
@@ -124,9 +138,26 @@ class SongProcessor:
 
                 # Remove the note from the lane if it was hit, so that it cannot be hit twice
                 if hit_type != HitType.MISS:
-                    hide_id = lane_notes[-1].id
-                    lane_notes.pop()
+                    hit_note = lane_notes.pop()
 
+            # If an extended note's head was hit, the player now holds it until its end.
+            # Any other press ends whatever was held in this lane.
+            if hit_note is not None and hit_note.duration > 0:
+                self.held_notes[lane] = hit_note
+            else:
+                self.held_notes[lane] = None
+
+        # Check if there was a release that ends holding an extended note
+        elif song_input_message.event_released and lane != Lane.NONE and self.held_notes[lane] is not None:
+            timed_event = True
+
+            # Score the release against the note's end, the same way a press is scored against its head
+            held_note = self.held_notes[lane]
+            hit_type = checkHit(held_note.timestamp + held_note.duration, message_time_ns)
+            release_id = held_note.id
+            self.held_notes[lane] = None
+
+        if timed_event:
             new_points = HIT_POINTS[hit_type]
 
             # Send a buzz back to the player
@@ -137,6 +168,7 @@ class SongProcessor:
             )
 
             self.message_send_queue.put(buzz_message)
+        
 
         # Update game state data
         with self.game_state_lock:
@@ -153,11 +185,14 @@ class SongProcessor:
             # Update the score
             self.game_state.score += new_points
 
-            # (On Press) Update hit data for a lane
-            if press_event:
-                # If there was a hit, mark the note to be removed from the display
-                if hit_type != HitType.MISS:
-                    self.game_state.hide_ids.append(hide_id)
+            # (On Press or Release) Update hit data for a lane
+            if timed_event:
+                # If a note's head was hit, mark the note to be removed from the display
+                if hit_note is not None:
+                    self.game_state.hide_ids.append(hit_note.id)
+                # If an extended note was released, mark its tail to be removed from the display
+                if release_id is not None:
+                    self.game_state.release_ids.append(release_id)
                 # Update the hit type for a lane, replacing any animation still playing
                 # so that the display always reflects the latest press
                 lane_state = self.game_state.lane_states[song_input_message.lane]

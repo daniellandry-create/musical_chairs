@@ -1,5 +1,7 @@
 {
     "name": "Eye of the Tiger (Quantized)",
+    "audio_file": "eye_of_the_tiger.mp3",
+    "difficulty": "Medium",
     "notes": [
         {
             "timestamp": 9541284404,
@@ -58,7 +60,7 @@
         {
             "timestamp": 15871559633,
             "lane": 1,
-            "duration": 0,
+            "duration": 1651376147,
             "id": 9
         },
         {
@@ -118,7 +120,7 @@
         {
             "timestamp": 24724770642,
             "lane": 1,
-            "duration": 0,
+            "duration": 1651376147,
             "id": 19
         },
         {
@@ -250,97 +252,97 @@
         {
             "timestamp": 49311926606,
             "lane": 2,
-            "duration": 0,
+            "duration": 1100917431,
             "id": 41
         },
         {
             "timestamp": 51513761468,
             "lane": 1,
-            "duration": 0,
+            "duration": 1100917431,
             "id": 42
         },
         {
             "timestamp": 53715596330,
             "lane": 2,
-            "duration": 0,
+            "duration": 1100917431,
             "id": 43
         },
         {
             "timestamp": 55917431193,
             "lane": 2,
-            "duration": 0,
+            "duration": 1100917431,
             "id": 44
         },
         {
             "timestamp": 58073394495,
             "lane": 2,
-            "duration": 0,
+            "duration": 1100917431,
             "id": 45
         },
         {
             "timestamp": 60321100917,
             "lane": 1,
-            "duration": 0,
+            "duration": 1100917431,
             "id": 46
         },
         {
             "timestamp": 62522935780,
             "lane": 2,
-            "duration": 0,
+            "duration": 1100917431,
             "id": 47
         },
         {
             "timestamp": 64724770642,
             "lane": 2,
-            "duration": 0,
+            "duration": 1100917431,
             "id": 48
         },
         {
             "timestamp": 66926605505,
             "lane": 2,
-            "duration": 0,
+            "duration": 1100917431,
             "id": 49
         },
         {
             "timestamp": 69128440367,
             "lane": 1,
-            "duration": 0,
+            "duration": 1100917431,
             "id": 50
         },
         {
             "timestamp": 71330275229,
             "lane": 2,
-            "duration": 0,
+            "duration": 1100917431,
             "id": 51
         },
         {
             "timestamp": 73532110092,
             "lane": 2,
-            "duration": 0,
+            "duration": 1100917431,
             "id": 52
         },
         {
             "timestamp": 75688073394,
             "lane": 2,
-            "duration": 0,
+            "duration": 1100917431,
             "id": 53
         },
         {
             "timestamp": 77981651376,
             "lane": 1,
-            "duration": 0,
+            "duration": 1100917431,
             "id": 54
         },
         {
             "timestamp": 80183486239,
             "lane": 2,
-            "duration": 0,
+            "duration": 1100917431,
             "id": 55
         },
         {
             "timestamp": 82339449541,
             "lane": 2,
-            "duration": 0,
+            "duration": 550458716,
             "id": 56
         },
         {

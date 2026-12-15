@@ -1,10 +1,13 @@
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field, asdict, replace
 from enum import IntEnum
 from typing import Self
 from collections import deque
 import json
 
 NS_PER_MIN = 60 * 10 ** 9
+
+# Difficulties a song can be listed under in the menu, easiest first
+DIFFICULTIES = ("Easy", "Medium", "Hard")
 
 # ----------------------------------------
 # Song Datatypes
@@ -41,7 +44,10 @@ class StaticNote:
 @dataclass
 class DisplayedNote:
     static_note: StaticNote
+    # display: whether to draw the note itself (False once it has been hit)
     display: bool = True
+    # tail_display: whether to draw an extended note's tail (False once it has been released)
+    tail_display: bool = True
 
 @dataclass(frozen=True)
 class StaticSong:
@@ -52,6 +58,12 @@ class StaticSong:
     # - Sorted tuple (immutable) of notes, with the smallest timestamps apearing at the end
     # - Can get the next potential note to be played with notes[-1]
     notes: tuple[StaticNote, ...]
+    # audio_file:
+    # - Name of the song's music file in src/processing/mp3s
+    audio_file: str = ""
+    # difficulty:
+    # - Which difficulty the song is listed under in the menu (one of DIFFICULTIES)
+    difficulty: str = "Medium"
 
     @classmethod
     def quantized(cls, song: Self, bpm: int, intervals: int):
@@ -71,7 +83,8 @@ class StaticSong:
                 note.id
             ))
 
-        return cls(song.name, tuple(notes))
+        # Keep the song's other details (name, audio file, difficulty)
+        return replace(song, notes=tuple(notes))
 
     @classmethod
     def from_dict(cls, data):
@@ -86,6 +99,8 @@ class StaticSong:
                 )
                 for note in data["notes"]
             ),
+            audio_file=data.get("audio_file", ""),
+            difficulty=data.get("difficulty", "Medium"),
         )
 
     def saveToJSON(self, fname: str):
@@ -174,6 +189,8 @@ class GameState:
     active: bool = False
     # Current score earned
     score: int = 0
+    # Number of players chosen in the menu (not used yet)
+    num_players: int = 1
 
     # Lane that the chair is currently hovering over
     hovered_lane: Lane = Lane.NONE
@@ -182,6 +199,8 @@ class GameState:
 
     # IDs of notes that have been hit and should be hidden
     hide_ids: list[int] = field(default_factory=list)
+    # IDs of extended notes that have been released, so their tails should be hidden
+    release_ids: list[int] = field(default_factory=list)
 
 # ----------------------------------------
 # ESP32 Message Datatypes
