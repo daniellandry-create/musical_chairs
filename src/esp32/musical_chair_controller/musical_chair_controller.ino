@@ -68,14 +68,72 @@ const char *ssid = "yale wireless";
 //buffer for recieving data from RPi
 char packetBuffer[255];
 
+// Pins
+const int TOUCH_PIN = 38;
+
+// Touch sensor configuration
+const unsigned long TOUCH_DEBOUNCE_MS = 10;
+const int TOUCH_ACTIVE_STATE = HIGH;
+
+// Touch sensor state
+volatile bool touchInterruptPending = false;
+bool touchDebouncing = false;
+bool touchPressed = false;
+unsigned long lastTouchChange = 0;
+
 // ----------------------------------------
 // Helper Functions
 // ----------------------------------------
 
+// Sends a message to the RPi
 void sendMessage(ESP32Message *msg) {
   udp.beginPacket(piIP, piPort);
   udp.write((const uint8_t*)msg, sizeof(ESP32Message));
   udp.endPacket();
+  Serial.println("Sent message");
+}
+
+// Handles interrupts for the touch sensor
+void IRAM_ATTR handleTouchInterrupt() {
+  touchInterruptPending = true;
+}
+
+// Processes and debounces touch sensor events
+void processTouch() {
+  // Restart the debounce timer whenever the sensor changes
+  if (touchInterruptPending) {
+    touchInterruptPending = false;
+    lastTouchChange = millis();
+    touchDebouncing = true;
+  }
+
+  // Wait until the sensor has stabilized
+  if (!touchDebouncing ||
+      millis() - lastTouchChange < TOUCH_DEBOUNCE_MS) {
+    return;
+  }
+
+  touchDebouncing = false;
+
+  // Read the current state of the touch sensor
+  bool pressed = digitalRead(TOUCH_PIN) == TOUCH_ACTIVE_STATE;
+
+  // Ignore changes that did not result in a new state
+  if (pressed == touchPressed) {
+    return;
+  }
+
+  touchPressed = pressed;
+
+  // Send the corresponding press or release event
+  ESP32Message msg = {
+    LANE_C,
+    pressed,
+    pressed,
+    !pressed,
+  };
+
+  sendMessage(&msg);
 }
 
 // ----------------------------------------
@@ -83,6 +141,9 @@ void sendMessage(ESP32Message *msg) {
 // ----------------------------------------
 
 void setup() {
+  // Configure pin modes
+  pinMode(TOUCH_PIN, INPUT);
+
   // Initialize serial communication at 9600 baud
   Serial.begin(9600);
 
@@ -115,25 +176,14 @@ void setup() {
   // Create a UDP socket on the ESP32 port
   udp.begin(localPort);
   Serial.printf("\nUDP Client: %s:%i \n", WiFi.localIP().toString().c_str(), localPort);
+
+  // Initialize touch sensor state
+  touchPressed = digitalRead(TOUCH_PIN) == TOUCH_ACTIVE_STATE;
+
+  // Attach interrupts
+  attachInterrupt(digitalPinToInterrupt(TOUCH_PIN), handleTouchInterrupt, CHANGE);
 }
 
 void loop() {
-  ESP32Message msg = {
-    LANE_C,
-    true,
-    true,
-    false,
-  };
-
-  sendMessage(&msg);
-  Serial.println("Sent message");
-  delay(500);
-
-  msg.pressed = false;
-  msg.event_pressed = false;
-  msg.event_released = true;
-
-  sendMessage(&msg);
-  Serial.println("Sent message");
-  delay(500);
+  processTouch();
 }
