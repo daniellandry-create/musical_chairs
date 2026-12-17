@@ -21,7 +21,7 @@ ESP32 Message Format:
 
 """
 
-UDP_DATA_FMT = "<i???"
+UDP_DATA_FMT = "<i????"
 
 # Helper to get the IP address of the device
 def get_ip_address():
@@ -111,7 +111,7 @@ class ESPHandler:
             
             # Parse received data
             # struct.unpack() turns data in primitive python data types using FMT, a string defining expected layout of data
-            lane_int, pressed, event_pressed, event_released = struct.unpack(self.udp_data_fmt, data)
+            lane_int, pressed, event_pressed, event_released, _ = struct.unpack(self.udp_data_fmt, data)
 
             # Convert the lane integer into a lane object
             if lane_int < -1 or lane_int > 3:
