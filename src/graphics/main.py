@@ -275,6 +275,46 @@ class ScoreDisplay:
         number = pygame.transform.smoothscale_by(self.number, self.scale(song_time_ns) / SCORE_BULGE_SCALE)
         screen.blit(number, number.get_rect(center=(panel_rect.centerx, panel_rect.top + panel_rect.height * 0.63)))
 
+class ExitNotification:
+    # A notification that drops down from the top while the chair faces backwards, telling
+    # the player to hold the button to exit. A bar fills up while they hold.
+
+    def __init__(self):
+        self.shown = 0.0  # 0.0 = hidden above the screen, 1.0 = fully dropped down
+        self.last_time_ns = None
+        self.text = render_outlined(EXIT_FONT, EXIT_TEXT, SCORE_COLOR, HIT_LABEL_OUTLINE_COLOR, HIT_LABEL_OUTLINE_PX)
+
+    def draw(self, facing_back, hold_fraction, song_time_ns):
+        # Slide towards shown or hidden, at the same speed whatever the frame rate
+        elapsed_ns = 0 if self.last_time_ns is None else song_time_ns - self.last_time_ns
+        self.last_time_ns = song_time_ns
+        step = elapsed_ns / EXIT_SLIDE_NS
+        self.shown = min(1.0, self.shown + step) if facing_back else max(0.0, self.shown - step)
+        if self.shown == 0.0:
+            return
+
+        # Ease out, so it slows as it arrives
+        eased = 1 - (1 - self.shown) ** 3
+        panel = pygame.Rect(0, 0, EXIT_PANEL_SIZE[0], EXIT_PANEL_SIZE[1])
+        panel.centerx = WIDTH // 2
+        panel.top = round(lerp(-EXIT_PANEL_SIZE[1], HEIGHT * 0.02, eased))
+
+        surface = pygame.Surface(panel.size, pygame.SRCALPHA)
+        radius = EXIT_PANEL_SIZE[1] // 5
+        pygame.draw.rect(surface, EXIT_PANEL_COLOR, surface.get_rect(), border_radius=radius)
+        pygame.draw.rect(surface, EXIT_ACCENT_COLOR, surface.get_rect(), width=3, border_radius=radius)
+        screen.blit(surface, panel)
+        screen.blit(self.text, self.text.get_rect(center=(panel.centerx, panel.top + panel.height * 0.38)))
+
+        # Hold progress bar
+        bar = pygame.Rect(0, 0, round(panel.width * 0.8), max(6, round(panel.height * 0.12)))
+        bar.center = (panel.centerx, panel.top + round(panel.height * 0.75))
+        pygame.draw.rect(screen, EXIT_BAR_BACK_COLOR, bar, border_radius=bar.height // 2)
+        if hold_fraction > 0:
+            filled = bar.copy()
+            filled.width = max(bar.height, round(bar.width * hold_fraction))
+            pygame.draw.rect(screen, EXIT_ACCENT_COLOR, filled, border_radius=bar.height // 2)
+
 # ----------------------------------------
 # Constants
 # ----------------------------------------
@@ -314,6 +354,7 @@ Z_FAR = 4.5  # Increase for a steeper camera angle
 
 TRAVEL_TIME_NS = 2_000_000_000  # Time from TOP_Y to BOTTOM_Y
 MISS_WINDOW_NS = 150_000_000  # Time past the end of a note before removing it
+SONG_END_DELAY_NS = 3_000_000_000  # Time after the last note before the song can end
 MAX_PROGRESS = 1 + MISS_WINDOW_NS / TRAVEL_TIME_NS  # Furthest past the hit line anything is drawn
 
 # Note width as a fraction of its lane's width (1.0 = edge to edge). The track narrows with
@@ -407,12 +448,27 @@ SCORE_PANEL_SIZE = (round(HEIGHT * 0.32), round(HEIGHT * 0.13))
 SCORE_LABEL_FONT = pygame.font.Font(None, round(HEIGHT * 0.035))
 SCORE_FONT = pygame.font.Font(None, round(HEIGHT * 0.085 * SCORE_BULGE_SCALE))
 
-def play_level(song: StaticSong, song_start_time_ns, game_state: GameState, game_state_lock: threading.Lock):
-    displayed_song = DisplayedSong.fromStaticSong(song)
-    score_display = ScoreDisplay()
-    print(f"Now playing: {song.name}")
+# Exit notification, shown while the chair faces backwards during a song
+EXIT_HOLD_NS = 3_000_000_000       # How long to hold the button, facing backwards, to exit
+EXIT_SLIDE_NS = 250_000_000        # How long the notification takes to drop down or slide away
+EXIT_TEXT = "Hold for 3 seconds to exit"
+EXIT_PANEL_SIZE = (round(HEIGHT * 0.55), round(HEIGHT * 0.12))
+EXIT_PANEL_COLOR = (14, 8, 38, 250)
+EXIT_ACCENT_COLOR = (255, 200, 110)
+EXIT_BAR_BACK_COLOR = (60, 50, 85)
+EXIT_FONT = pygame.font.Font(None, round(HEIGHT * 0.045))
 
-    running = True
+def play_level(song: StaticSong, song_start_time_ns, game_state: GameState, game_state_lock: threading.Lock) -> str:
+    # Plays a song until it ends. Returns how it ended:
+    # - "finished": the song played to the end, so the score counts
+    # - "back": the player left early (held the button facing backwards, or pressed Esc)
+    # - "quit": the window was closed
+    displayed_song = DisplayedSong.fromStaticSong(song)
+    # The song is over once its last note (including any hold) has passed and the music has stopped
+    last_note_end_ns = max((note.timestamp + note.duration for note in song.notes), default=0)
+    score_display = ScoreDisplay()
+    exit_notification = ExitNotification()
+    print(f"Now playing: {song.name}")
 
     started_song = False
     MP3_DIR = Path(__file__).resolve().parent.parent / "processing" / "mp3s"
@@ -423,17 +479,23 @@ def play_level(song: StaticSong, song_start_time_ns, game_state: GameState, game
     else:
         print(f"No audio file set for {song.name}, playing without music")
 
-    while running:
+    while True:
         # poll for events
         # pygame.QUIT event means the user clicked X to close your window
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
-                running = False
-            # Fullscreen has no close button, so Esc quits
+                pygame.mixer.music.stop()
+                return "quit"
+            # Fullscreen has no close button, so Esc leaves the song
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                running = False
+                pygame.mixer.music.stop()
+                return "back"
 
         song_time_ns = time.monotonic_ns() - song_start_time_ns
+
+        if (song_time_ns > last_note_end_ns + SONG_END_DELAY_NS
+                and not pygame.mixer.music.get_busy()):
+            return "finished"
 
         if not started_song and song_time_ns > 0 and song.audio_file:
             pygame.mixer.music.play()
@@ -450,6 +512,8 @@ def play_level(song: StaticSong, song_start_time_ns, game_state: GameState, game
             lane_states = [replace(lane_state) for lane_state in game_state.lane_states]
             score = game_state.score
             pointed_lane = game_state.hovered_lane
+            facing_back = game_state.facing_back
+            exit_hold_start_ns = game_state.exit_hold_start_ns
             # Take the newly hit and released notes off the lists, so each is only handled once
             hit_ids = set(game_state.hide_ids)
             game_state.hide_ids.clear()
@@ -457,6 +521,14 @@ def play_level(song: StaticSong, song_start_time_ns, game_state: GameState, game
             game_state.release_ids.clear()
 
         hide_hit_notes(displayed_song, hit_ids, release_ids)
+
+        # Holding the button while facing backwards for long enough leaves the song
+        exit_hold_fraction = 0.0
+        if exit_hold_start_ns is not None:
+            exit_hold_fraction = min(1.0, (time.monotonic_ns() - exit_hold_start_ns) / EXIT_HOLD_NS)
+            if exit_hold_fraction >= 1.0:
+                pygame.mixer.music.stop()
+                return "back"
 
         # Light up the lane the chair is pointed at
         draw_lane_zones(pointed_lane)
@@ -475,12 +547,11 @@ def play_level(song: StaticSong, song_start_time_ns, game_state: GameState, game
 
         draw_hit_labels(lane_states, song_time_ns)
         score_display.draw(score, song_time_ns)
+        exit_notification.draw(facing_back, exit_hold_fraction, song_time_ns)
 
         pygame.display.flip()
 
         frame_clock.tick(120)
-
-    pygame.quit()
     
 
 

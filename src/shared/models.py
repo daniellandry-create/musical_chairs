@@ -202,6 +202,21 @@ class GameState:
     # IDs of extended notes that have been released, so their tails should be hidden
     release_ids: list[int] = field(default_factory=list)
 
+    # Whether the chair faces backwards, into the zone used to exit a song
+    facing_back: bool = False
+    # When the player started holding the button while facing backwards (monotonic ns),
+    # or None if they aren't. Held long enough, this exits the song.
+    exit_hold_start_ns: int | None = None
+
+    def reset_for_song(self):
+        # Clear everything left over from the last song. The lane the chair points at is kept,
+        # since the chair hasn't moved.
+        self.score = 0
+        self.lane_states = [LaneState() for _ in range(4)]
+        self.hide_ids.clear()
+        self.release_ids.clear()
+        self.exit_hold_start_ns = None
+
 # ----------------------------------------
 # ESP32 Message Datatypes
 # ----------------------------------------
@@ -220,6 +235,8 @@ class SongInputMessage:
     received_time_ns: int
     # IP address of the ESP32 that sent the message
     sender_address: tuple[str, int]
+    # Whether the chair faces backwards. During a song that's the exit zone, not a lane.
+    facing_back: bool = False
 
 class BuzzLocation(IntEnum):
     NONE = 0

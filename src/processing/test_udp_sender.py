@@ -16,8 +16,9 @@ DST_IP = 0
 
 BUFFER_SIZE = 1024
 
-# Keys for lanes A-D
-KEY_LANES = {'a': 0, 's': 1, 'd': 2, 'f': 3}
+# What each key emulates: (lane, facing backwards). a, s, d, f press lanes A-D.
+# b presses while facing backwards (the exit zone during a song; hold it 3 seconds to exit).
+KEY_POSITIONS = {'a': (0, False), 's': (1, False), 'd': (2, False), 'f': (3, False), 'b': (-1, True)}
 
 BUZZ_MESSAGES = ["Nice!", "Great!", "Perfect!", "Miss"]
 
@@ -32,41 +33,45 @@ class Emulator:
         self.socket.bind(('', SRC_PORT)) # Binds socket to port
         self.socket.settimeout(0.2) # Timeout on receiving data, so that the thread termination event can be checked
 
-    def send_key_message(self, lane: int, pressed: bool):
-        payload = struct.pack("<i???", lane, pressed, pressed, not pressed)
+    def send_key_message(self, lane: int, pressed: bool, facing_back: bool = False):
+        # Same layout as the ESP32's message: lane, pressed, press event, release event, facing back
+        payload = struct.pack("<i????", lane, pressed, pressed, not pressed, facing_back)
         self.socket.sendto(payload, (self.ip, DST_PORT))
         print(f"Sent message {self.ip}:{DST_PORT}")
 
     def emulate_send(self):
-        held_lanes = set()
-        # The chair has one button and points at one lane at a time, so only the
-        # most recently pressed lane counts as pressed
-        current_lane = None
+        held_keys = set()
+        # The chair has one button and points one way at a time, so only the
+        # most recently pressed key counts as pressed
+        current_key = None
 
         def on_press(key):
-            nonlocal current_lane
+            nonlocal current_key
 
             if key == Key.esc:
                 return False
 
-            lane = KEY_LANES.get(getattr(key, "char", None))
+            char = getattr(key, "char", None)
 
-            # Holding a key repeats its press event, so ignore lanes already held
-            if lane is None or lane in held_lanes:
+            # Holding a key repeats its press event, so ignore keys already held
+            if char not in KEY_POSITIONS or char in held_keys:
                 return
 
-            held_lanes.add(lane)
-            current_lane = lane
-            self.send_key_message(lane, True)
+            held_keys.add(char)
+            current_key = char
+            lane, facing_back = KEY_POSITIONS[char]
+            self.send_key_message(lane, True, facing_back)
 
         def on_release(key):
-            nonlocal current_lane
+            nonlocal current_key
 
-            lane = KEY_LANES.get(getattr(key, "char", None))
-            held_lanes.discard(lane)
+            char = getattr(key, "char", None)
+            held_keys.discard(char)
 
-            if lane is not None and lane == current_lane:
-                current_lane = None
+            if char in KEY_POSITIONS and char == current_key:
+                current_key = None
+                # Letting go of b also counts as turning back around, so the exit notification hides
+                lane, _ = KEY_POSITIONS[char]
                 self.send_key_message(lane, False)
 
         with keyboard.Listener(on_press=on_press, on_release=on_release) as listener:

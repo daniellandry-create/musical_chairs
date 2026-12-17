@@ -38,6 +38,7 @@ def get_ip_address():
 class MessageType(Enum):
     NONE = -1
     SONG = 0
+    MENU = 1
 
 class ESPHandler:
     udp_port: int
@@ -53,6 +54,7 @@ class ESPHandler:
     game_state_lock: threading.Lock
 
     song_input_messages: Queue[SongInputMessage]
+    menu_input_messages: Queue[SongInputMessage]
     message_send_queue: Queue[ResponseMessage | None]
 
     stop_receiving: threading.Event
@@ -62,6 +64,7 @@ class ESPHandler:
         game_state: GameState, 
         game_state_lock: threading.Lock, 
         song_input_messages: Queue[SongInputMessage],
+        menu_input_messages: Queue[SongInputMessage],
         message_send_queue: Queue[ResponseMessage | None]
     ):
         self.udp_port = UDP_PORT
@@ -75,6 +78,7 @@ class ESPHandler:
         self.game_state_lock = game_state_lock
 
         self.song_input_messages = song_input_messages
+        self.menu_input_messages = menu_input_messages
         self.message_send_queue = message_send_queue
 
         self.stop_receiving = threading.Event()
@@ -111,7 +115,7 @@ class ESPHandler:
             
             # Parse received data
             # struct.unpack() turns data in primitive python data types using FMT, a string defining expected layout of data
-            lane_int, pressed, event_pressed, event_released, _ = struct.unpack(self.udp_data_fmt, data)
+            lane_int, pressed, event_pressed, event_released, facing_back = struct.unpack(self.udp_data_fmt, data)
 
             # Convert the lane integer into a lane object
             if lane_int < -1 or lane_int > 3:
@@ -126,24 +130,28 @@ class ESPHandler:
             message_type: MessageType = MessageType.NONE
 
             with self.game_state_lock:
-                # For now, the game being active means that this is a song message
+                # A song is playing while the game is active. Otherwise the menu is showing.
                 if self.game_state.active:
                     message_type = MessageType.SONG
+                else:
+                    message_type = MessageType.MENU
+
+            # Create the message object
+            input_message = SongInputMessage(
+                lane=lane,
+                pressed=pressed,
+                event_pressed=event_pressed,
+                event_released=event_released,
+                received_time_ns=received_time_ns,
+                sender_address=addr,
+                facing_back=facing_back,
+            )
 
             # Forward the message to the correct queue according to its type
-            # For now, only handle SONG messages and ignore all others
             if message_type == MessageType.SONG:
-                # Create the message object
-                song_input_message = SongInputMessage(
-                    lane=lane,
-                    pressed=pressed,
-                    event_pressed=event_pressed,
-                    event_released=event_released,
-                    received_time_ns=received_time_ns,
-                    sender_address=addr,
-                )
-
-                self.song_input_messages.put(song_input_message)
+                self.song_input_messages.put(input_message)
+            elif message_type == MessageType.MENU:
+                self.menu_input_messages.put(input_message)
 
         # Reset the event
         self.stop_receiving.clear()

@@ -84,6 +84,14 @@ class SongProcessor:
             return
 
         while True:
+            # Check if the game is over. Checked even when no messages arrive, so the
+            # thread ends promptly when the song does.
+            with self.game_state_lock:
+                if not self.game_state.active:
+                    # Reset the ProcesedSong to empty (since it may have been dirtied)
+                    self.song = ProcessedSong([])
+                    return
+
             # Reference for the next song input 
             curr_song_input_message: SongInputMessage
 
@@ -91,13 +99,6 @@ class SongProcessor:
                 curr_song_input_message = self.song_input_messages.get(timeout=0.2)
             except Empty:
                 continue
-
-            # Check if the game is over
-            with self.game_state_lock:
-                if not self.game_state.active:
-                    # Reset the ProcesedSong to empty (since it may have been dirtied)
-                    self.song = ProcessedSong([])
-                    return
 
             # Process the next song input message in the queue and update the game state
             self.processSongInputMessage(curr_song_input_message, song_start_time_ns)
@@ -110,7 +111,8 @@ class SongProcessor:
         hit_note: StaticNote | None = None # The note whose head was hit by a press
         release_id: int | None = None # ID of the extended note whose hold ended with a release
 
-        lane = song_input_message.lane
+        # Facing backwards is the exit zone, not a lane: presses there don't play notes
+        lane = Lane.NONE if song_input_message.facing_back else song_input_message.lane
         message_time_ns = song_input_message.received_time_ns - song_start_time_ns # Time local to the song start
 
         # Check if there was a press
@@ -174,13 +176,21 @@ class SongProcessor:
         with self.game_state_lock:
 
             # Update the lane that the chair is pointing in
-            self.game_state.hovered_lane = song_input_message.lane
+            self.game_state.hovered_lane = lane
+
+            # Time how long the button is held while facing backwards, to exit the song
+            self.game_state.facing_back = song_input_message.facing_back
+            if song_input_message.facing_back and song_input_message.pressed:
+                if self.game_state.exit_hold_start_ns is None:
+                    self.game_state.exit_hold_start_ns = song_input_message.received_time_ns
+            else:
+                self.game_state.exit_hold_start_ns = None
 
             # Update whether lanes are pressed or not
             if self.last_lane != Lane.NONE:
                 self.game_state.lane_states[self.last_lane].pressed = False
-            if song_input_message.lane != Lane.NONE: 
-                self.game_state.lane_states[song_input_message.lane].pressed = song_input_message.pressed
+            if lane != Lane.NONE:
+                self.game_state.lane_states[lane].pressed = song_input_message.pressed
 
             # Update the score
             self.game_state.score += new_points
@@ -195,9 +205,9 @@ class SongProcessor:
                     self.game_state.release_ids.append(release_id)
                 # Update the hit type for a lane, replacing any animation still playing
                 # so that the display always reflects the latest press
-                lane_state = self.game_state.lane_states[song_input_message.lane]
+                lane_state = self.game_state.lane_states[lane]
                 lane_state.hit_type = hit_type
                 lane_state.hit_animation_end_ns = message_time_ns + ANIMATION_DURATION_NS
 
         # Update persistent state
-        self.last_lane = song_input_message.lane
+        self.last_lane = lane
