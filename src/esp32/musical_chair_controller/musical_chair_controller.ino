@@ -7,6 +7,8 @@
 #include <ESPmDNS.h>
 #include <map>
 #include <cstdint>
+#include <SPI.h>
+#include <Adafruit_BNO08x.h>
 
 // ----------------------------------------
 // Data Structures
@@ -69,17 +71,69 @@ const char *ssid = "yale wireless";
 char packetBuffer[255];
 
 // Pins
-const int TOUCH_PIN = 38;
+const int TOUCH_PIN = 7;
+
+// IMU pins (BNO08x over SPI)
+//   VCC, PS0, PS1 -> 3V3     (PS0 = PS1 = high selects SPI)
+//   GND           -> GND
+//   SCL           -> GPIO 12 (SPI clock)
+//   SDA           -> GPIO 13 (MISO: IMU to ESP32)
+//   ADD           -> GPIO 11 (MOSI: ESP32 to IMU)
+//   CS            -> GPIO 10 ONLY. Do not also connect it to GND.
+//   INT           -> GPIO 14
+//   RST           -> GPIO 15
+const int IMU_CS_PIN = 10;
+const int IMU_MOSI_PIN = 11;
+const int IMU_SCK_PIN = 12;
+const int IMU_MISO_PIN = 13;
+const int IMU_INT_PIN = 14;
+const int IMU_RST_PIN = 15;
 
 // Touch sensor configuration
 const unsigned long TOUCH_DEBOUNCE_MS = 10;
 const int TOUCH_ACTIVE_STATE = HIGH;
+
+// Holding the touch sensor this long sets the current direction as yaw 0 (calibration)
+const unsigned long CALIBRATION_HOLD_MS = 10000;
 
 // Touch sensor state
 volatile bool touchInterruptPending = false;
 bool touchDebouncing = false;
 bool touchPressed = false;
 unsigned long lastTouchChange = 0;
+unsigned long touchPressStart = 0; // When the current press started
+bool calibratedThisPress = false; // So a long hold only calibrates once
+
+// IMU configuration
+const uint32_t IMU_REPORT_INTERVAL_US = 20000; // Sensor updates at 50 Hz
+const unsigned long STATUS_PRINT_INTERVAL_MS = 2000; // How often to print the yaw and lane
+
+// Lane layout in degrees, mirrored around yaw 0 (lane A at positive yaw, lane D at negative yaw):
+//
+//   NONE | dead | lane D | dead | lane C | dead | lane B | dead | lane A | dead | NONE
+//      -52.5  -47.5    -27.5  -22.5    -2.5   2.5     22.5   27.5     47.5   52.5
+//
+// In a dead zone, the chair keeps the lane it was last in, so it doesn't flicker
+// between lanes at a boundary.
+const float LANE_WIDTH_DEG = 20.0;
+const float DEAD_WIDTH_DEG = 5.0;
+
+const float INNER_START_DEG = DEAD_WIDTH_DEG / 2; // 2.5: lanes B and C start
+const float INNER_END_DEG = INNER_START_DEG + LANE_WIDTH_DEG; // 22.5: lanes B and C end
+const float OUTER_START_DEG = INNER_END_DEG + DEAD_WIDTH_DEG; // 27.5: lanes A and D start
+const float OUTER_END_DEG = OUTER_START_DEG + LANE_WIDTH_DEG; // 47.5: lanes A and D end
+const float NONE_START_DEG = OUTER_END_DEG + DEAD_WIDTH_DEG; // 52.5: no lane
+
+// True puts lane A at positive yaw. Set to false to number the lanes the other way (lane A at negative yaw).
+const bool REVERSE_LANES = true;
+
+// IMU state
+Adafruit_BNO08x imu(IMU_RST_PIN);
+float rawYaw = 0; // Yaw reported by the IMU, in degrees
+float yawOffset = 0; // Raw yaw that counts as 0, set by calibration
+float yaw = 0; // Calibrated yaw, in degrees (-180, 180]
+Lane currentLane = LANE_NONE; // Lane the chair is pointing towards
+uint32_t imuEventCount = 0; // IMU reports received since the last status print
 
 // ----------------------------------------
 // Helper Functions
@@ -92,6 +146,153 @@ void sendMessage(ESP32Message *msg) {
   udp.endPacket();
   Serial.println("Sent message");
 }
+
+// Wraps an angle into the range (-180, 180] degrees
+float wrapDegrees(float deg) {
+  while (deg > 180) deg -= 360;
+  while (deg <= -180) deg += 360;
+  return deg;
+}
+
+// Prints a message forever, so it is visible whenever the serial monitor is opened.
+// Only used during setup(), when the controller can't work without the IMU.
+void stopWithError(const char *message) {
+  while (true) {
+    Serial.println(message);
+    delay(2000);
+  }
+}
+
+// ---- IMU setup ----
+
+// CS should float high through the pull-up. If it reads low, it is grounded,
+// and driving it high would short the GPIO.
+bool imuCsIsFree() {
+  pinMode(IMU_CS_PIN, INPUT_PULLUP);
+  delay(10);
+  return digitalRead(IMU_CS_PIN) == HIGH;
+}
+
+// After a reset, the IMU pulls INT low once it has booted
+bool imuIntRespondsToReset() {
+  pinMode(IMU_INT_PIN, INPUT_PULLUP);
+  pinMode(IMU_RST_PIN, OUTPUT);
+  digitalWrite(IMU_RST_PIN, LOW);
+  delay(10);
+  digitalWrite(IMU_RST_PIN, HIGH);
+
+  unsigned long start = millis();
+  while (millis() - start < 1000) {
+    if (digitalRead(IMU_INT_PIN) == LOW) return true;
+  }
+  return false;
+}
+
+// Asks the IMU for orientation reports. The game rotation vector doesn't use the
+// magnetometer, so nearby metal and motors don't pull the yaw around.
+bool enableImuReports() {
+  return imu.enableReport(SH2_GAME_ROTATION_VECTOR, IMU_REPORT_INTERVAL_US);
+}
+
+// Connects to the IMU, stopping with an error message if it can't
+void setupImu() {
+  Serial.println("[IMU 1/4] Checking CS is not grounded...");
+  if (!imuCsIsFree())
+    stopWithError("FAIL: CS (GPIO 10) reads low. Remove the wire from CS to GND.");
+  digitalWrite(IMU_CS_PIN, HIGH);
+  pinMode(IMU_CS_PIN, OUTPUT);
+
+  Serial.println("[IMU 2/4] Resetting IMU and waiting for INT...");
+  if (!imuIntRespondsToReset())
+    stopWithError("FAIL: INT never went low. Check VCC, GND, INT (14) and RST (15).");
+
+  // The library waits here with no timeout if the data wires are wrong
+  Serial.println("[IMU 3/4] Starting SPI... (if it stops here, check SCL to 12, "
+                 "SDA to 13, ADD to 11, and PS0/PS1 to 3V3)");
+  SPI.begin(IMU_SCK_PIN, IMU_MISO_PIN, IMU_MOSI_PIN);
+  if (!imu.begin_SPI(IMU_CS_PIN, IMU_INT_PIN, &SPI))
+    stopWithError("FAIL: no SPI reply. Check the wires listed above.");
+
+  Serial.println("[IMU 4/4] Enabling sensor reports...");
+  if (!enableImuReports()) stopWithError("FAIL: could not enable sensor reports.");
+
+  imu.wasReset(); // Clear the flag set by the startup reset
+  Serial.println("IMU is working");
+}
+
+// ---- IMU readings ----
+
+// The IMU forgets its settings if it resets on its own, e.g. from a loose power wire
+void checkImuReset() {
+  if (!imu.wasReset()) {
+    return;
+  }
+
+  Serial.println("IMU reset itself, re-enabling reports. Hold the touch sensor to recalibrate.");
+  if (!enableImuReports()) Serial.println("Could not re-enable IMU reports");
+}
+
+// Converts an orientation quaternion into yaw (rotation around the vertical axis), in degrees
+float quaternionToYaw(float w, float x, float y, float z) {
+  return degrees(atan2f(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)));
+}
+
+// Works out the lane from the yaw and the lane the chair was already in
+Lane laneForYaw(float yawDeg, Lane lastLane) {
+  float angle = REVERSE_LANES ? -yawDeg : yawDeg;
+  float size = fabsf(angle);
+
+  if (size >= NONE_START_DEG) return LANE_NONE;
+  if (size >= OUTER_START_DEG && size <= OUTER_END_DEG) return angle > 0 ? LANE_D : LANE_A;
+  if (size >= INNER_START_DEG && size <= INNER_END_DEG) return angle > 0 ? LANE_C : LANE_B;
+
+  return lastLane; // In a dead zone: keep the last lane
+}
+
+// Reads the newest IMU report, if there is one, and updates the yaw and lane
+void updateYawAndLane() {
+  sh2_SensorValue_t event = {};
+  if (!imu.getSensorEvent(&event) || event.sensorId != SH2_GAME_ROTATION_VECTOR) {
+    return;
+  }
+
+  imuEventCount++;
+
+  rawYaw = quaternionToYaw(event.un.gameRotationVector.real,
+                           event.un.gameRotationVector.i,
+                           event.un.gameRotationVector.j,
+                           event.un.gameRotationVector.k);
+  yaw = wrapDegrees(rawYaw - yawOffset);
+  currentLane = laneForYaw(yaw, currentLane);
+}
+
+// Makes the direction the chair is facing now count as yaw 0
+void calibrateYaw() {
+  yawOffset = rawYaw;
+  yaw = 0;
+  currentLane = LANE_NONE; // Facing straight ahead, between lanes B and C
+  Serial.println("Calibrated: yaw set to 0");
+}
+
+// Prints the yaw and lane every few seconds, for debugging
+void printStatus() {
+  static unsigned long lastPrint = 0;
+  if (millis() - lastPrint < STATUS_PRINT_INTERVAL_MS) {
+    return;
+  }
+  lastPrint = millis();
+
+  if (imuEventCount == 0) {
+    Serial.println("No data from the IMU since the last print");
+  } else if (currentLane == LANE_NONE) {
+    Serial.printf("Yaw: %6.1f deg | Lane: NONE\n", yaw);
+  } else {
+    Serial.printf("Yaw: %6.1f deg | Lane: %c\n", yaw, 'A' + currentLane);
+  }
+  imuEventCount = 0;
+}
+
+// ---- Touch sensor ----
 
 // Handles interrupts for the touch sensor
 void IRAM_ATTR handleTouchInterrupt() {
@@ -125,15 +326,32 @@ void processTouch() {
 
   touchPressed = pressed;
 
+  // Start timing the press, for the calibration hold
+  if (pressed) {
+    touchPressStart = millis();
+    calibratedThisPress = false;
+  }
+
   // Send the corresponding press or release event
   ESP32Message msg = {
-    LANE_C,
+    currentLane,
     pressed,
     pressed,
     !pressed,
   };
 
   sendMessage(&msg);
+}
+
+// Calibrates the yaw once the touch sensor has been held for CALIBRATION_HOLD_MS
+void checkCalibrationHold() {
+  if (!touchPressed || calibratedThisPress ||
+      millis() - touchPressStart < CALIBRATION_HOLD_MS) {
+    return;
+  }
+
+  calibratedThisPress = true;
+  calibrateYaw();
 }
 
 // ----------------------------------------
@@ -146,6 +364,9 @@ void setup() {
 
   // Initialize serial communication at 9600 baud
   Serial.begin(9600);
+
+  // Connect to the IMU
+  setupImu();
 
   // Attempt WiFi connection
   WiFi.disconnect(true); // Erases stored wifi credentials
@@ -185,5 +406,13 @@ void setup() {
 }
 
 void loop() {
+  // Track which lane the chair is pointing at
+  checkImuReset();
+  updateYawAndLane();
+
+  // Send presses and releases, and calibrate on a long hold
   processTouch();
+  checkCalibrationHold();
+
+  printStatus();
 }
