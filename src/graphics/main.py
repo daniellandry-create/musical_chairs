@@ -449,6 +449,7 @@ def play_level(song: StaticSong, song_start_time_ns, game_state: GameState, game
         with game_state_lock:
             lane_states = [replace(lane_state) for lane_state in game_state.lane_states]
             score = game_state.score
+            pointed_lane = game_state.hovered_lane
             # Take the newly hit and released notes off the lists, so each is only handled once
             hit_ids = set(game_state.hide_ids)
             game_state.hide_ids.clear()
@@ -457,9 +458,8 @@ def play_level(song: StaticSong, song_start_time_ns, game_state: GameState, game
 
         hide_hit_notes(displayed_song, hit_ids, release_ids)
 
-        # Placeholder: no lane is lit until the chair's rotation is hooked up. Then pass in
-        # game_state.hovered_lane (copied under the lock above) instead of Lane.NONE.
-        draw_lane_zones(Lane.NONE)
+        # Light up the lane the chair is pointed at
+        draw_lane_zones(pointed_lane)
 
         # Drawn before the notes so they pass over the zones
         draw_timing_zones(lane_states, song_time_ns)

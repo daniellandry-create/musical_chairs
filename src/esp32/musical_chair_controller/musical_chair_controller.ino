@@ -61,7 +61,7 @@ WiFiUDP udp;
 unsigned int localPort = 9999;
 
 // RPi IP address and port
-IPAddress piIP(10, 66, 222, 98);
+IPAddress piIP(10, 74, 22, 174);
 unsigned int piPort = 8888;
 
 // WiFi name
@@ -108,21 +108,16 @@ bool calibratedThisPress = false; // So a long hold only calibrates once
 const uint32_t IMU_REPORT_INTERVAL_US = 20000; // Sensor updates at 50 Hz
 const unsigned long STATUS_PRINT_INTERVAL_MS = 2000; // How often to print the yaw and lane
 
-// Lane layout in degrees, mirrored around yaw 0 (lane A at positive yaw, lane D at negative yaw):
-//
-//   NONE | dead | lane D | dead | lane C | dead | lane B | dead | lane A | dead | NONE
-//      -52.5  -47.5    -27.5  -22.5    -2.5   2.5     22.5   27.5     47.5   52.5
-//
-// In a dead zone, the chair keeps the lane it was last in, so it doesn't flicker
-// between lanes at a boundary.
-const float LANE_WIDTH_DEG = 20.0;
-const float DEAD_WIDTH_DEG = 5.0;
+// How often to resend the lane and touch state when nothing has changed, so the game
+// recovers if a message is lost (UDP doesn't resend dropped packets)
+const unsigned long STATE_RESEND_INTERVAL_MS = 500;
 
-const float INNER_START_DEG = DEAD_WIDTH_DEG / 2; // 2.5: lanes B and C start
-const float INNER_END_DEG = INNER_START_DEG + LANE_WIDTH_DEG; // 22.5: lanes B and C end
-const float OUTER_START_DEG = INNER_END_DEG + DEAD_WIDTH_DEG; // 27.5: lanes A and D start
-const float OUTER_END_DEG = OUTER_START_DEG + LANE_WIDTH_DEG; // 47.5: lanes A and D end
-const float NONE_START_DEG = OUTER_END_DEG + DEAD_WIDTH_DEG; // 52.5: no lane
+// Lane layout in degrees, mirrored around yaw 0 (lane A at positive yaw, lane D at negative yaw).
+// Every direction is a lane: lanes A and D wrap around the back and meet at +/-180.
+//
+//   lane D | lane C | lane B | lane A
+//  -180   -25       0       25     180
+const float INNER_LANE_WIDTH_DEG = 25.0; // Width of lanes B and C, either side of straight ahead
 
 // True puts lane A at positive yaw. Set to false to number the lanes the other way (lane A at negative yaw).
 const bool REVERSE_LANES = true;
@@ -135,6 +130,10 @@ float yaw = 0; // Calibrated yaw, in degrees (-180, 180]
 Lane currentLane = LANE_NONE; // Lane the chair is pointing towards
 uint32_t imuEventCount = 0; // IMU reports received since the last status print
 
+// What was last sent to the Pi
+int lastSentLane = LANE_NONE;
+unsigned long lastSendTime = 0;
+
 // ----------------------------------------
 // Helper Functions
 // ----------------------------------------
@@ -145,6 +144,9 @@ void sendMessage(ESP32Message *msg) {
   udp.write((const uint8_t*)msg, sizeof(ESP32Message));
   udp.endPacket();
   Serial.println("Sent message");
+
+  lastSentLane = msg->lane;
+  lastSendTime = millis();
 }
 
 // Wraps an angle into the range (-180, 180] degrees
@@ -237,16 +239,12 @@ float quaternionToYaw(float w, float x, float y, float z) {
   return degrees(atan2f(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)));
 }
 
-// Works out the lane from the yaw and the lane the chair was already in
-Lane laneForYaw(float yawDeg, Lane lastLane) {
+// Works out the lane from the yaw
+Lane laneForYaw(float yawDeg) {
   float angle = REVERSE_LANES ? -yawDeg : yawDeg;
-  float size = fabsf(angle);
 
-  if (size >= NONE_START_DEG) return LANE_NONE;
-  if (size >= OUTER_START_DEG && size <= OUTER_END_DEG) return angle > 0 ? LANE_D : LANE_A;
-  if (size >= INNER_START_DEG && size <= INNER_END_DEG) return angle > 0 ? LANE_C : LANE_B;
-
-  return lastLane; // In a dead zone: keep the last lane
+  if (fabsf(angle) < INNER_LANE_WIDTH_DEG) return angle > 0 ? LANE_C : LANE_B;
+  return angle > 0 ? LANE_D : LANE_A;
 }
 
 // Reads the newest IMU report, if there is one, and updates the yaw and lane
@@ -263,14 +261,14 @@ void updateYawAndLane() {
                            event.un.gameRotationVector.j,
                            event.un.gameRotationVector.k);
   yaw = wrapDegrees(rawYaw - yawOffset);
-  currentLane = laneForYaw(yaw, currentLane);
+  currentLane = laneForYaw(yaw);
 }
 
 // Makes the direction the chair is facing now count as yaw 0
 void calibrateYaw() {
   yawOffset = rawYaw;
   yaw = 0;
-  currentLane = LANE_NONE; // Facing straight ahead, between lanes B and C
+  currentLane = laneForYaw(yaw);
   Serial.println("Calibrated: yaw set to 0");
 }
 
@@ -338,6 +336,25 @@ void processTouch() {
     pressed,
     pressed,
     !pressed,
+  };
+
+  sendMessage(&msg);
+}
+
+// Tells the Pi which lane the chair points at when it changes, and resends the current
+// state every STATE_RESEND_INTERVAL_MS. These messages carry no press or release event,
+// so the game uses them only to show which lane is pointed at, not for scoring.
+void sendLaneUpdate() {
+  if (currentLane == lastSentLane &&
+      millis() - lastSendTime < STATE_RESEND_INTERVAL_MS) {
+    return;
+  }
+
+  ESP32Message msg = {
+    currentLane,
+    touchPressed,
+    false,
+    false,
   };
 
   sendMessage(&msg);
@@ -413,6 +430,9 @@ void loop() {
   // Send presses and releases, and calibrate on a long hold
   processTouch();
   checkCalibrationHold();
+
+  // Tell the Pi when the chair turns to a new lane
+  sendLaneUpdate();
 
   printStatus();
 }
