@@ -64,6 +64,9 @@ class StaticSong:
     # difficulty:
     # - Which difficulty the song is listed under in the menu (one of DIFFICULTIES)
     difficulty: str = "Medium"
+    # album_cover:
+    # - Name of the song's cover image in src/graphics/assets/images/album_covers ("" for none)
+    album_cover: str = ""
 
     @classmethod
     def quantized(cls, song: Self, bpm: int, intervals: int):
@@ -83,7 +86,7 @@ class StaticSong:
                 note.id
             ))
 
-        # Keep the song's other details (name, audio file, difficulty)
+        # Keep the song's other details (name, audio file, difficulty, album cover)
         return replace(song, notes=tuple(notes))
 
     @classmethod
@@ -101,6 +104,7 @@ class StaticSong:
             ),
             audio_file=data.get("audio_file", ""),
             difficulty=data.get("difficulty", "Medium"),
+            album_cover=data.get("album_cover", ""),
         )
 
     def saveToJSON(self, fname: str):
@@ -208,6 +212,15 @@ class GameState:
     # or None if they aren't. Held long enough, this exits the song.
     exit_hold_start_ns: int | None = None
 
+    # Hit stats for the song, shown during it (streak) and on the results screen after it
+    # streak: notes hit in a row. A miss (a mistimed press, a bad release or a skipped note) resets it.
+    streak: int = 0
+    best_streak: int = 0
+    # Number of notes whose head was hit
+    notes_hit: int = 0
+    # Count of each judgement, indexed by HitType. Skipped notes count as MISS.
+    hit_counts: list[int] = field(default_factory=lambda: [0] * len(HitType))
+
     def reset_for_song(self):
         # Clear everything left over from the last song. The lane the chair points at is kept,
         # since the chair hasn't moved.
@@ -216,6 +229,19 @@ class GameState:
         self.hide_ids.clear()
         self.release_ids.clear()
         self.exit_hold_start_ns = None
+        self.streak = 0
+        self.best_streak = 0
+        self.notes_hit = 0
+        self.hit_counts = [0] * len(HitType)
+
+@dataclass(frozen=True)
+class SongResults:
+    # How a finished song went, for the results screen
+    score: int
+    hit_counts: tuple[int, ...]  # Count of each judgement, indexed by HitType
+    notes_hit: int
+    total_notes: int
+    best_streak: int
 
 # ----------------------------------------
 # ESP32 Message Datatypes

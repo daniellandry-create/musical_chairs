@@ -52,6 +52,13 @@ enum BuzzLocation {
   RIGHT_ARM, // 2
 };
 
+// A vibration made of one or more equal buzzes with gaps between them
+typedef struct {
+  int buzzes; // How many times the motor runs
+  unsigned long buzz_ms; // How long each buzz lasts
+  unsigned long gap_ms; // How long the motor rests between buzzes
+} VibrationPattern;
+
 // ----------------------------------------
 // Global Variables
 // ----------------------------------------
@@ -62,7 +69,7 @@ WiFiUDP udp;
 unsigned int localPort = 9999;
 
 // RPi IP address and port
-IPAddress piIP(10, 74, 22, 174);
+IPAddress piIP(10, 66, 126, 124);
 unsigned int piPort = 8888;
 
 // WiFi name
@@ -91,12 +98,16 @@ const int IMU_MOSI_PIN = 12;
 const int IMU_MISO_PIN = 13;
 const int IMU_SCK_PIN = 14;
 
-// Vibration motor configuration
-const unsigned long VIBRATION_DURATION_MS = 200; // How long the motor runs for each perfect hit
+// Vibration patterns for each hit type (a miss doesn't vibrate)
+const VibrationPattern NICE_VIBRATION = {1, 100, 0}; // One short buzz
+const VibrationPattern GREAT_VIBRATION = {2, 100, 100}; // Two short buzzes
+const VibrationPattern PERFECT_VIBRATION = {1, 400, 0}; // One long buzz
 
 // Vibration motor state
-bool vibrating = false;
-unsigned long vibrationStart = 0;
+const VibrationPattern *vibration = nullptr; // Pattern being played, or nullptr if the motor is idle
+int buzzesLeft = 0; // Buzzes still to finish in the pattern, including the current one
+bool motorOn = false;
+unsigned long vibrationStepStart = 0; // When the current buzz or gap started
 
 // Touch sensor configuration
 const unsigned long TOUCH_DEBOUNCE_MS = 10;
@@ -394,25 +405,52 @@ void checkCalibrationHold() {
 
 // ---- Messages from the Pi ----
 
-// Starts a vibration, or restarts it if one is already running
-void startVibration() {
-  digitalWrite(VIBRATION_PIN, HIGH);
-  vibrating = true;
-  vibrationStart = millis();
+// Turns the motor on or off, and notes when that step of the pattern started
+void setMotor(bool on) {
+  digitalWrite(VIBRATION_PIN, on ? HIGH : LOW);
+  motorOn = on;
+  vibrationStepStart = millis();
 }
 
-// Turns the motor off once it has run for VIBRATION_DURATION_MS
+// Starts playing a vibration pattern, replacing any pattern already playing
+void startVibration(const VibrationPattern *pattern) {
+  vibration = pattern;
+  buzzesLeft = pattern->buzzes;
+  setMotor(true);
+}
+
+// Steps through the playing pattern: ends each buzz after buzz_ms, and starts the
+// next one after gap_ms, until every buzz has played
 void updateVibration() {
-  if (!vibrating || millis() - vibrationStart < VIBRATION_DURATION_MS) {
+  if (vibration == nullptr) {
     return;
   }
 
-  digitalWrite(VIBRATION_PIN, LOW);
-  vibrating = false;
+  unsigned long elapsed = millis() - vibrationStepStart;
+
+  if (motorOn && elapsed >= vibration->buzz_ms) {
+    setMotor(false);
+    buzzesLeft--;
+    if (buzzesLeft == 0) {
+      vibration = nullptr; // Pattern finished
+    }
+  } else if (!motorOn && elapsed >= vibration->gap_ms) {
+    setMotor(true);
+  }
+}
+
+// The vibration pattern for a hit type, or nullptr for one that doesn't vibrate
+const VibrationPattern *vibrationFor(int buzzType) {
+  switch (buzzType) {
+    case NICE: return &NICE_VIBRATION;
+    case GREAT: return &GREAT_VIBRATION;
+    case PERFECT: return &PERFECT_VIBRATION;
+    default: return nullptr; // MISS
+  }
 }
 
 // Reads any message from the Pi without waiting. The Pi replies to each scored press
-// or release with how well it was timed, and a perfect one starts the vibration motor.
+// or release with how well it was timed, which plays that hit type's vibration pattern.
 void receivePiMessages() {
   // parsePacket() returns 0 straight away when nothing has arrived
   while (udp.parsePacket() > 0) {
@@ -424,8 +462,9 @@ void receivePiMessages() {
       continue;
     }
 
-    if (msg.buzz_type == PERFECT) {
-      startVibration();
+    const VibrationPattern *pattern = vibrationFor(msg.buzz_type);
+    if (pattern != nullptr) {
+      startVibration(pattern);
     }
   }
 }
@@ -438,7 +477,7 @@ void setup() {
   // Configure pin modes
   pinMode(TOUCH_PIN, INPUT);
   pinMode(VIBRATION_PIN, OUTPUT);
-  digitalWrite(VIBRATION_PIN, LOW); // Motor off until a perfect hit
+  digitalWrite(VIBRATION_PIN, LOW); // Motor off until a hit
 
   // Initialize serial communication at 9600 baud
   Serial.begin(9600);
@@ -495,7 +534,7 @@ void loop() {
   // Tell the Pi when the chair turns to a new lane
   sendLaneUpdate();
 
-  // Vibrate on a perfect hit
+  // Vibrate on a hit: once for nice, twice for great, long for perfect
   receivePiMessages();
   updateVibration();
 

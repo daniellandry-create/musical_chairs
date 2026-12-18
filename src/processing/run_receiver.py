@@ -2,7 +2,7 @@ from .song_processor import SongProcessor
 from .esp_handler import ESPHandler
 from .record import spaceUnblock
 
-from src.shared.models import GameState, StaticSong
+from src.shared.models import GameState, StaticSong, SongResults, Lane
 from src.shared.lib import STATIC_LIBRARY
 from src.shared import leaderboard
 from src.graphics.main import play_level
@@ -28,9 +28,9 @@ def run_song(
     game_state_lock: threading.Lock,
     song_processor: SongProcessor,
     song_input_messages: Queue,
-) -> tuple[str, int]:
+) -> tuple[str, SongResults]:
     # Plays one song, scoring the chair's input while it plays.
-    # Returns how it ended (see play_level) and the final score.
+    # Returns how it ended (see play_level) and how it went (score and hit stats).
     drain(song_input_messages)
     song_processor.initSongProcessing(song)
 
@@ -48,10 +48,19 @@ def run_song(
     # Back to the menu: the song processor thread sees this and ends
     with game_state_lock:
         game_state.active = False
-        score = game_state.score
     song_processor_thread.join()
 
-    return result, score
+    # Read once the song processor has stopped, so the stats are final
+    with game_state_lock:
+        results = SongResults(
+            score=game_state.score,
+            hit_counts=tuple(game_state.hit_counts),
+            notes_hit=game_state.notes_hit,
+            total_notes=sum(1 for note in song.notes if note.lane != Lane.NONE),
+            best_streak=game_state.best_streak,
+        )
+
+    return result, results
 
 def play_song(song_start_time_ns, stop_event: threading.Event):
     pygame.mixer.init()
@@ -101,24 +110,27 @@ if __name__ == "__main__":
     chair = ChairInput(menu_input_messages)
     song_index = 0
     new_score = None  # (song index, rank, score) of a song just finished, shown on the leaderboard
+    results = None    # SongResults of a song just finished, shown on the results screen
 
     # Alternate between the menus and songs until the player quits
     while True:
-        song_index = run_menu(chair, song_index, new_score)
+        song_index = run_menu(chair, song_index, new_score, results)
         if song_index is None:
             break
 
         song = STATIC_LIBRARY[song_index]
-        result, score = run_song(song, game_state, game_state_lock, song_processor, song_input_messages)
+        result, song_results = run_song(song, game_state, game_state_lock, song_processor, song_input_messages)
 
         if result == "quit":
             break
 
         # Only a song played to the end goes on the leaderboard
         new_score = None
+        results = None
         if result == "finished":
-            rank = leaderboard.add_score(song.name, score)
-            new_score = (song_index, rank, score)
+            rank = leaderboard.add_score(song.name, song_results.score)
+            new_score = (song_index, rank, song_results.score)
+            results = song_results
 
     # Stop the threads
     esp_handler.stop_receiving.set()

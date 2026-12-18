@@ -1,6 +1,7 @@
 from src.shared.models import StaticSong, StaticNote, ProcessedSong, GameState, SongInputMessage, Lane, HitType, ResponseMessage, BuzzType, BuzzLocation
 
 import threading
+import time
 from queue import Queue, Empty
 
 # Amount of time on both ends (before and after) a note's timestamp to be categorized
@@ -98,10 +99,30 @@ class SongProcessor:
             try:
                 curr_song_input_message = self.song_input_messages.get(timeout=0.2)
             except Empty:
+                # No presses are waiting, so any note too late to hit now was skipped
+                self.expirePassedNotes(time.monotonic_ns() - song_start_time_ns)
                 continue
+
+            # Notes too late to hit by the time of this message were skipped. Uses the
+            # message's own time, so a press still in the queue can't lose its note.
+            self.expirePassedNotes(curr_song_input_message.received_time_ns - song_start_time_ns)
 
             # Process the next song input message in the queue and update the game state
             self.processSongInputMessage(curr_song_input_message, song_start_time_ns)
+
+    def expirePassedNotes(self, song_time_ns: int):
+        # Remove notes that passed without being pressed (too late to hit even as NICE).
+        # Each counts as a miss for the streak and the results screen, but costs no points.
+        skipped = 0
+        for lane_notes in self.song.lanes:
+            while lane_notes and lane_notes[-1].timestamp < song_time_ns - NICE_RADIUS_NS:
+                lane_notes.pop()
+                skipped += 1
+
+        if skipped:
+            with self.game_state_lock:
+                self.game_state.hit_counts[HitType.MISS] += skipped
+                self.game_state.streak = 0
 
     # Update the game state based on the song_input_message, using ProcessedSong
     def processSongInputMessage(self, song_input_message: SongInputMessage, song_start_time_ns: int):
@@ -197,6 +218,16 @@ class SongProcessor:
 
             # (On Press or Release) Update hit data for a lane
             if timed_event:
+                # Hit stats: a miss ends the streak, and each note head hit adds to it.
+                # A well-timed release of a held note keeps the streak without adding to it.
+                self.game_state.hit_counts[hit_type] += 1
+                if hit_type == HitType.MISS:
+                    self.game_state.streak = 0
+                elif hit_note is not None:
+                    self.game_state.notes_hit += 1
+                    self.game_state.streak += 1
+                    self.game_state.best_streak = max(self.game_state.best_streak, self.game_state.streak)
+
                 # If a note's head was hit, mark the note to be removed from the display
                 if hit_note is not None:
                     self.game_state.hide_ids.append(hit_note.id)
