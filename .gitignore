@@ -4,3 +4,6 @@ __pycache__/
 .DS_Store
 
 mp3s
+
+# Saved scores, kept on each computer
+src/shared/leaderboard.json

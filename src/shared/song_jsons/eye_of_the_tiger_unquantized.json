@@ -2,6 +2,7 @@
     "name": "Eye of the Tiger (Unquantized)",
     "audio_file": "eye_of_the_tiger.mp3",
     "difficulty": "Medium",
+    "album_cover": "eye_of_the_tiger.jpg",
     "notes": [
         {
             "timestamp": 9560935000,

@@ -1,4 +1,4 @@
-from src.shared.models import Lane, GameState, SongInputMessage, ResponseMessage
+from src.shared.models import Lane, GameState, SongInputMessage, ResponseMessage, PLAYER_1, MAX_PLAYERS
 
 import logging
 import socket
@@ -12,16 +12,21 @@ UDP_PORT = 8888
 BUFFER_SIZE = 1024
 
 """
-ESP32 Message Format:
+ESP32 Message Format (both controllers send the same layout):
 
-- lane_int: An integer corresponding to the lane that the chair is pointing towards (maps to Lane enum)
-- pressed: A boolean indicating if the capacitive touch sensor is currently pressed
+- player_id: Which controller sent the message: 1 = the chair (player 1), 2 = the drums (player 2)
+- lane_int: An integer corresponding to a lane (maps to Lane enum)
+    - Chair: the lane that the chair is pointing towards
+    - Drums: the pad that was pressed or released (0 = left, 1 = right), or -1 for a
+      heartbeat message, sent regularly so the game knows the drums are connected
+- pressed: A boolean indicating if the capacitive touch sensor (for the drums, that pad) is currently pressed
 - event_pressed: (Event) A boolean indicating if the capacitive touch sensor was just pressed
 - event_released: (Event) A boolean indicating if the capacitive touch sensor was just released
+- facing_back: A boolean indicating if the chair faces backwards (always false from the drums)
 
 """
 
-UDP_DATA_FMT = "<i????"
+UDP_DATA_FMT = "<ii????"
 
 # Helper to get the IP address of the device
 def get_ip_address():
@@ -38,6 +43,7 @@ def get_ip_address():
 class MessageType(Enum):
     NONE = -1
     SONG = 0
+    MENU = 1
 
 class ESPHandler:
     udp_port: int
@@ -53,6 +59,7 @@ class ESPHandler:
     game_state_lock: threading.Lock
 
     song_input_messages: Queue[SongInputMessage]
+    menu_input_messages: Queue[SongInputMessage]
     message_send_queue: Queue[ResponseMessage | None]
 
     stop_receiving: threading.Event
@@ -62,6 +69,7 @@ class ESPHandler:
         game_state: GameState, 
         game_state_lock: threading.Lock, 
         song_input_messages: Queue[SongInputMessage],
+        menu_input_messages: Queue[SongInputMessage],
         message_send_queue: Queue[ResponseMessage | None]
     ):
         self.udp_port = UDP_PORT
@@ -75,6 +83,7 @@ class ESPHandler:
         self.game_state_lock = game_state_lock
 
         self.song_input_messages = song_input_messages
+        self.menu_input_messages = menu_input_messages
         self.message_send_queue = message_send_queue
 
         self.stop_receiving = threading.Event()
@@ -111,7 +120,13 @@ class ESPHandler:
             
             # Parse received data
             # struct.unpack() turns data in primitive python data types using FMT, a string defining expected layout of data
-            lane_int, pressed, event_pressed, event_released, _ = struct.unpack(self.udp_data_fmt, data)
+            player_id, lane_int, pressed, event_pressed, event_released, facing_back = struct.unpack(self.udp_data_fmt, data)
+
+            # Ignore messages from unknown controllers
+            player = player_id - 1
+            if not 0 <= player < MAX_PLAYERS:
+                print(f"Ignoring message from {addr} with unknown player {player_id}")
+                continue
 
             # Convert the lane integer into a lane object
             if lane_int < -1 or lane_int > 3:
@@ -120,30 +135,39 @@ class ESPHandler:
             lane = Lane(lane_int)
 
             # Debug log
-            print(f"Received from {addr}:\n  - Lane {lane}\n  - Pressed? {pressed}\n  - Press Event? {event_pressed}\n  - Release Event? {event_released}")
+            print(f"Received from player {player_id} at {addr}:\n  - Lane {lane}\n  - Pressed? {pressed}\n  - Press Event? {event_pressed}\n  - Release Event? {event_released}")
 
             # Check the current game state to determine how to interpret the message and which queue to populate it in
             message_type: MessageType = MessageType.NONE
 
             with self.game_state_lock:
-                # For now, the game being active means that this is a song message
+                # Note that this controller is connected
+                self.game_state.last_seen_ns[player] = received_time_ns
+
+                # A song is playing while the game is active. Otherwise the menu is showing.
                 if self.game_state.active:
                     message_type = MessageType.SONG
+                elif player == PLAYER_1:
+                    # Only the chair controls the menus
+                    message_type = MessageType.MENU
+
+            # Create the message object
+            input_message = SongInputMessage(
+                player=player,
+                lane=lane,
+                pressed=pressed,
+                event_pressed=event_pressed,
+                event_released=event_released,
+                received_time_ns=received_time_ns,
+                sender_address=addr,
+                facing_back=facing_back,
+            )
 
             # Forward the message to the correct queue according to its type
-            # For now, only handle SONG messages and ignore all others
             if message_type == MessageType.SONG:
-                # Create the message object
-                song_input_message = SongInputMessage(
-                    lane=lane,
-                    pressed=pressed,
-                    event_pressed=event_pressed,
-                    event_released=event_released,
-                    received_time_ns=received_time_ns,
-                    sender_address=addr,
-                )
-
-                self.song_input_messages.put(song_input_message)
+                self.song_input_messages.put(input_message)
+            elif message_type == MessageType.MENU:
+                self.menu_input_messages.put(input_message)
 
         # Reset the event
         self.stop_receiving.clear()

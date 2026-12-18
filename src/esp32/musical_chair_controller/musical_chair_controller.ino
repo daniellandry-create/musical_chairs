@@ -14,12 +14,15 @@
 // Data Structures
 // ----------------------------------------
 
-// Struct for messages to be sent to the Pi
+// Struct for messages to be sent to the Pi. Must match the Pi's message format in
+// src/processing/esp_handler.py, and the drum pads' message in drum_controller.ino.
 typedef struct {
+  int player; // Which controller sent this: PLAYER_ID (1 = this chair, 2 = the drum pads)
   int lane; // What lane the chair is pointing towards, [-1, 4]
   bool pressed; // Whether the touch sensor is currently pressed or not
   bool event_pressed; // (Event) Whether the touch sensor was just pressed
   bool event_released; // (Event) Whether the touch sensor was just released
+  bool facing_back; // Whether the chair faces backwards (past BACK_ZONE_START_DEG). Holding there exits a song.
 } ESP32Message;
 
 // Struct for messages received from the Pi
@@ -51,6 +54,13 @@ enum BuzzLocation {
   RIGHT_ARM, // 2
 };
 
+// A vibration made of one or more equal buzzes with gaps between them
+typedef struct {
+  int buzzes; // How many times the motor runs
+  unsigned long buzz_ms; // How long each buzz lasts
+  unsigned long gap_ms; // How long the motor rests between buzzes
+} VibrationPattern;
+
 // ----------------------------------------
 // Global Variables
 // ----------------------------------------
@@ -61,8 +71,12 @@ WiFiUDP udp;
 unsigned int localPort = 9999;
 
 // RPi IP address and port
-IPAddress piIP(10, 66, 222, 98);
+IPAddress piIP(10, 66, 126, 124);
 unsigned int piPort = 8888;
+
+// This controller's player number, sent with every message so the Pi can tell the
+// chair (player 1, guitar) from the drum pads (player 2)
+const int PLAYER_ID = 1;
 
 // WiFi name
 const char *ssid = "yale wireless"; 
@@ -72,22 +86,34 @@ char packetBuffer[255];
 
 // Pins
 const int TOUCH_PIN = 7;
+const int VIBRATION_PIN = 4; // Driven high to run the vibration motor
 
 // IMU pins (BNO08x over SPI)
 //   VCC, PS0, PS1 -> 3V3     (PS0 = PS1 = high selects SPI)
 //   GND           -> GND
-//   SCL           -> GPIO 12 (SPI clock)
+//   RST           -> GPIO 9
+//   INT           -> GPIO 10
+//   CS            -> GPIO 11 ONLY. Do not also connect it to GND.
+//   ADD           -> GPIO 12 (MOSI: ESP32 to IMU)
 //   SDA           -> GPIO 13 (MISO: IMU to ESP32)
-//   ADD           -> GPIO 11 (MOSI: ESP32 to IMU)
-//   CS            -> GPIO 10 ONLY. Do not also connect it to GND.
-//   INT           -> GPIO 14
-//   RST           -> GPIO 15
-const int IMU_CS_PIN = 10;
-const int IMU_MOSI_PIN = 11;
-const int IMU_SCK_PIN = 12;
+//   SCL           -> GPIO 14 (SPI clock)
+const int IMU_RST_PIN = 9;
+const int IMU_INT_PIN = 10;
+const int IMU_CS_PIN = 11;
+const int IMU_MOSI_PIN = 12;
 const int IMU_MISO_PIN = 13;
-const int IMU_INT_PIN = 14;
-const int IMU_RST_PIN = 15;
+const int IMU_SCK_PIN = 14;
+
+// Vibration patterns for each hit type (a miss doesn't vibrate)
+const VibrationPattern NICE_VIBRATION = {1, 100, 0}; // One short buzz
+const VibrationPattern GREAT_VIBRATION = {2, 100, 100}; // Two short buzzes
+const VibrationPattern PERFECT_VIBRATION = {1, 400, 0}; // One long buzz
+
+// Vibration motor state
+const VibrationPattern *vibration = nullptr; // Pattern being played, or nullptr if the motor is idle
+int buzzesLeft = 0; // Buzzes still to finish in the pattern, including the current one
+bool motorOn = false;
+unsigned long vibrationStepStart = 0; // When the current buzz or gap started
 
 // Touch sensor configuration
 const unsigned long TOUCH_DEBOUNCE_MS = 10;
@@ -108,21 +134,21 @@ bool calibratedThisPress = false; // So a long hold only calibrates once
 const uint32_t IMU_REPORT_INTERVAL_US = 20000; // Sensor updates at 50 Hz
 const unsigned long STATUS_PRINT_INTERVAL_MS = 2000; // How often to print the yaw and lane
 
-// Lane layout in degrees, mirrored around yaw 0 (lane A at positive yaw, lane D at negative yaw):
-//
-//   NONE | dead | lane D | dead | lane C | dead | lane B | dead | lane A | dead | NONE
-//      -52.5  -47.5    -27.5  -22.5    -2.5   2.5     22.5   27.5     47.5   52.5
-//
-// In a dead zone, the chair keeps the lane it was last in, so it doesn't flicker
-// between lanes at a boundary.
-const float LANE_WIDTH_DEG = 20.0;
-const float DEAD_WIDTH_DEG = 5.0;
+// How often to resend the lane and touch state when nothing has changed, so the game
+// recovers if a message is lost (UDP doesn't resend dropped packets)
+const unsigned long STATE_RESEND_INTERVAL_MS = 500;
 
-const float INNER_START_DEG = DEAD_WIDTH_DEG / 2; // 2.5: lanes B and C start
-const float INNER_END_DEG = INNER_START_DEG + LANE_WIDTH_DEG; // 22.5: lanes B and C end
-const float OUTER_START_DEG = INNER_END_DEG + DEAD_WIDTH_DEG; // 27.5: lanes A and D start
-const float OUTER_END_DEG = OUTER_START_DEG + LANE_WIDTH_DEG; // 47.5: lanes A and D end
-const float NONE_START_DEG = OUTER_END_DEG + DEAD_WIDTH_DEG; // 52.5: no lane
+// Lane layout in degrees, mirrored around yaw 0 (lane A at positive yaw, lane D at negative yaw).
+// Every direction is a lane: lanes A and D wrap around the back and meet at +/-180.
+//
+//   lane D | lane C | lane B | lane A
+//  -180   -25       0       25     180
+const float INNER_LANE_WIDTH_DEG = 25.0; // Width of lanes B and C, either side of straight ahead
+
+// Past this angle either side (through 180 at the back), the chair counts as facing backwards.
+// During a song the back is its own zone, used to exit. In the menus, lanes A and D still
+// wrap all the way around, so the flag is sent alongside the lane rather than replacing it.
+const float BACK_ZONE_START_DEG = 90.0;
 
 // True puts lane A at positive yaw. Set to false to number the lanes the other way (lane A at negative yaw).
 const bool REVERSE_LANES = true;
@@ -133,7 +159,13 @@ float rawYaw = 0; // Yaw reported by the IMU, in degrees
 float yawOffset = 0; // Raw yaw that counts as 0, set by calibration
 float yaw = 0; // Calibrated yaw, in degrees (-180, 180]
 Lane currentLane = LANE_NONE; // Lane the chair is pointing towards
+bool facingBack = false; // Whether the chair faces backwards
 uint32_t imuEventCount = 0; // IMU reports received since the last status print
+
+// What was last sent to the Pi
+int lastSentLane = LANE_NONE;
+bool lastSentFacingBack = false;
+unsigned long lastSendTime = 0;
 
 // ----------------------------------------
 // Helper Functions
@@ -145,6 +177,10 @@ void sendMessage(ESP32Message *msg) {
   udp.write((const uint8_t*)msg, sizeof(ESP32Message));
   udp.endPacket();
   Serial.println("Sent message");
+
+  lastSentLane = msg->lane;
+  lastSentFacingBack = msg->facing_back;
+  lastSendTime = millis();
 }
 
 // Wraps an angle into the range (-180, 180] degrees
@@ -198,17 +234,17 @@ bool enableImuReports() {
 void setupImu() {
   Serial.println("[IMU 1/4] Checking CS is not grounded...");
   if (!imuCsIsFree())
-    stopWithError("FAIL: CS (GPIO 10) reads low. Remove the wire from CS to GND.");
+    stopWithError("FAIL: CS (GPIO 11) reads low. Remove the wire from CS to GND.");
   digitalWrite(IMU_CS_PIN, HIGH);
   pinMode(IMU_CS_PIN, OUTPUT);
 
   Serial.println("[IMU 2/4] Resetting IMU and waiting for INT...");
   if (!imuIntRespondsToReset())
-    stopWithError("FAIL: INT never went low. Check VCC, GND, INT (14) and RST (15).");
+    stopWithError("FAIL: INT never went low. Check VCC, GND, INT (10) and RST (9).");
 
   // The library waits here with no timeout if the data wires are wrong
-  Serial.println("[IMU 3/4] Starting SPI... (if it stops here, check SCL to 12, "
-                 "SDA to 13, ADD to 11, and PS0/PS1 to 3V3)");
+  Serial.println("[IMU 3/4] Starting SPI... (if it stops here, check SCL to 14, "
+                 "SDA to 13, ADD to 12, and PS0/PS1 to 3V3)");
   SPI.begin(IMU_SCK_PIN, IMU_MISO_PIN, IMU_MOSI_PIN);
   if (!imu.begin_SPI(IMU_CS_PIN, IMU_INT_PIN, &SPI))
     stopWithError("FAIL: no SPI reply. Check the wires listed above.");
@@ -237,16 +273,12 @@ float quaternionToYaw(float w, float x, float y, float z) {
   return degrees(atan2f(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)));
 }
 
-// Works out the lane from the yaw and the lane the chair was already in
-Lane laneForYaw(float yawDeg, Lane lastLane) {
+// Works out the lane from the yaw
+Lane laneForYaw(float yawDeg) {
   float angle = REVERSE_LANES ? -yawDeg : yawDeg;
-  float size = fabsf(angle);
 
-  if (size >= NONE_START_DEG) return LANE_NONE;
-  if (size >= OUTER_START_DEG && size <= OUTER_END_DEG) return angle > 0 ? LANE_D : LANE_A;
-  if (size >= INNER_START_DEG && size <= INNER_END_DEG) return angle > 0 ? LANE_C : LANE_B;
-
-  return lastLane; // In a dead zone: keep the last lane
+  if (fabsf(angle) < INNER_LANE_WIDTH_DEG) return angle > 0 ? LANE_C : LANE_B;
+  return angle > 0 ? LANE_D : LANE_A;
 }
 
 // Reads the newest IMU report, if there is one, and updates the yaw and lane
@@ -263,14 +295,16 @@ void updateYawAndLane() {
                            event.un.gameRotationVector.j,
                            event.un.gameRotationVector.k);
   yaw = wrapDegrees(rawYaw - yawOffset);
-  currentLane = laneForYaw(yaw, currentLane);
+  currentLane = laneForYaw(yaw);
+  facingBack = fabsf(yaw) > BACK_ZONE_START_DEG;
 }
 
 // Makes the direction the chair is facing now count as yaw 0
 void calibrateYaw() {
   yawOffset = rawYaw;
   yaw = 0;
-  currentLane = LANE_NONE; // Facing straight ahead, between lanes B and C
+  currentLane = laneForYaw(yaw);
+  facingBack = false;
   Serial.println("Calibrated: yaw set to 0");
 }
 
@@ -287,7 +321,7 @@ void printStatus() {
   } else if (currentLane == LANE_NONE) {
     Serial.printf("Yaw: %6.1f deg | Lane: NONE\n", yaw);
   } else {
-    Serial.printf("Yaw: %6.1f deg | Lane: %c\n", yaw, 'A' + currentLane);
+    Serial.printf("Yaw: %6.1f deg | Lane: %c%s\n", yaw, 'A' + currentLane, facingBack ? " (facing back)" : "");
   }
   imuEventCount = 0;
 }
@@ -334,10 +368,33 @@ void processTouch() {
 
   // Send the corresponding press or release event
   ESP32Message msg = {
+    PLAYER_ID,
     currentLane,
     pressed,
     pressed,
     !pressed,
+    facingBack,
+  };
+
+  sendMessage(&msg);
+}
+
+// Tells the Pi which lane the chair points at (and whether it faces backwards) when that changes, and resends the current
+// state every STATE_RESEND_INTERVAL_MS. These messages carry no press or release event,
+// so the game uses them only to show which lane is pointed at, not for scoring.
+void sendLaneUpdate() {
+  if (currentLane == lastSentLane && facingBack == lastSentFacingBack &&
+      millis() - lastSendTime < STATE_RESEND_INTERVAL_MS) {
+    return;
+  }
+
+  ESP32Message msg = {
+    PLAYER_ID,
+    currentLane,
+    touchPressed,
+    false,
+    false,
+    facingBack,
   };
 
   sendMessage(&msg);
@@ -354,6 +411,72 @@ void checkCalibrationHold() {
   calibrateYaw();
 }
 
+// ---- Messages from the Pi ----
+
+// Turns the motor on or off, and notes when that step of the pattern started
+void setMotor(bool on) {
+  digitalWrite(VIBRATION_PIN, on ? HIGH : LOW);
+  motorOn = on;
+  vibrationStepStart = millis();
+}
+
+// Starts playing a vibration pattern, replacing any pattern already playing
+void startVibration(const VibrationPattern *pattern) {
+  vibration = pattern;
+  buzzesLeft = pattern->buzzes;
+  setMotor(true);
+}
+
+// Steps through the playing pattern: ends each buzz after buzz_ms, and starts the
+// next one after gap_ms, until every buzz has played
+void updateVibration() {
+  if (vibration == nullptr) {
+    return;
+  }
+
+  unsigned long elapsed = millis() - vibrationStepStart;
+
+  if (motorOn && elapsed >= vibration->buzz_ms) {
+    setMotor(false);
+    buzzesLeft--;
+    if (buzzesLeft == 0) {
+      vibration = nullptr; // Pattern finished
+    }
+  } else if (!motorOn && elapsed >= vibration->gap_ms) {
+    setMotor(true);
+  }
+}
+
+// The vibration pattern for a hit type, or nullptr for one that doesn't vibrate
+const VibrationPattern *vibrationFor(int buzzType) {
+  switch (buzzType) {
+    case NICE: return &NICE_VIBRATION;
+    case GREAT: return &GREAT_VIBRATION;
+    case PERFECT: return &PERFECT_VIBRATION;
+    default: return nullptr; // MISS
+  }
+}
+
+// Reads any message from the Pi without waiting. The Pi replies to each scored press
+// or release with how well it was timed, which plays that hit type's vibration pattern.
+void receivePiMessages() {
+  // parsePacket() returns 0 straight away when nothing has arrived
+  while (udp.parsePacket() > 0) {
+    PiMessage msg;
+    int length = udp.read((uint8_t*)&msg, sizeof(PiMessage));
+
+    // Ignore anything that isn't a whole message
+    if (length != sizeof(PiMessage)) {
+      continue;
+    }
+
+    const VibrationPattern *pattern = vibrationFor(msg.buzz_type);
+    if (pattern != nullptr) {
+      startVibration(pattern);
+    }
+  }
+}
+
 // ----------------------------------------
 // setup() and loop()
 // ----------------------------------------
@@ -361,6 +484,8 @@ void checkCalibrationHold() {
 void setup() {
   // Configure pin modes
   pinMode(TOUCH_PIN, INPUT);
+  pinMode(VIBRATION_PIN, OUTPUT);
+  digitalWrite(VIBRATION_PIN, LOW); // Motor off until a hit
 
   // Initialize serial communication at 9600 baud
   Serial.begin(9600);
@@ -413,6 +538,13 @@ void loop() {
   // Send presses and releases, and calibrate on a long hold
   processTouch();
   checkCalibrationHold();
+
+  // Tell the Pi when the chair turns to a new lane
+  sendLaneUpdate();
+
+  // Vibrate on a hit: once for nice, twice for great, long for perfect
+  receivePiMessages();
+  updateVibration();
 
   printStatus();
 }
