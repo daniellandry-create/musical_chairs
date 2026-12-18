@@ -14,8 +14,10 @@
 // Data Structures
 // ----------------------------------------
 
-// Struct for messages to be sent to the Pi
+// Struct for messages to be sent to the Pi. Must match the Pi's message format in
+// src/processing/esp_handler.py, and the drum pads' message in drum_controller.ino.
 typedef struct {
+  int player; // Which controller sent this: PLAYER_ID (1 = this chair, 2 = the drum pads)
   int lane; // What lane the chair is pointing towards, [-1, 4]
   bool pressed; // Whether the touch sensor is currently pressed or not
   bool event_pressed; // (Event) Whether the touch sensor was just pressed
@@ -71,6 +73,10 @@ unsigned int localPort = 9999;
 // RPi IP address and port
 IPAddress piIP(10, 66, 126, 124);
 unsigned int piPort = 8888;
+
+// This controller's player number, sent with every message so the Pi can tell the
+// chair (player 1, guitar) from the drum pads (player 2)
+const int PLAYER_ID = 1;
 
 // WiFi name
 const char *ssid = "yale wireless"; 
@@ -362,6 +368,7 @@ void processTouch() {
 
   // Send the corresponding press or release event
   ESP32Message msg = {
+    PLAYER_ID,
     currentLane,
     pressed,
     pressed,
@@ -382,6 +389,7 @@ void sendLaneUpdate() {
   }
 
   ESP32Message msg = {
+    PLAYER_ID,
     currentLane,
     touchPressed,
     false,

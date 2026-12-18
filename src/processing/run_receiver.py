@@ -2,7 +2,7 @@ from .song_processor import SongProcessor
 from .esp_handler import ESPHandler
 from .record import spaceUnblock
 
-from src.shared.models import GameState, StaticSong, SongResults, Lane
+from src.shared.models import GameState, StaticSong, SongResults, PlayerResults, Lane, MAX_PLAYERS
 from src.shared.lib import STATIC_LIBRARY
 from src.shared import leaderboard
 from src.graphics.main import play_level
@@ -17,6 +17,10 @@ from pathlib import Path
 
 START_TIME_DELAY_NS = 3 * 10**9
 
+# A controller counts as connected if it sent a message this recently. Both send one at
+# least every half second (the chair resends its state; the drums send a heartbeat).
+CONNECTED_TIMEOUT_NS = 2 * 10**9
+
 def drain(queue: Queue):
     # Drop any messages waiting in a queue
     while not queue.empty():
@@ -24,26 +28,27 @@ def drain(queue: Queue):
 
 def run_song(
     song: StaticSong,
+    num_players: int,
     game_state: GameState,
     game_state_lock: threading.Lock,
     song_processor: SongProcessor,
     song_input_messages: Queue,
 ) -> tuple[str, SongResults]:
-    # Plays one song, scoring the chair's input while it plays.
-    # Returns how it ended (see play_level) and how it went (score and hit stats).
+    # Plays one song, scoring the players' input while it plays.
+    # Returns how it ended (see play_level) and how it went (scores and hit stats).
     drain(song_input_messages)
-    song_processor.initSongProcessing(song)
+    song_processor.initSongProcessing(song, num_players)
 
     # Messages go to the song (not the menu) while the game is active
     with game_state_lock:
-        game_state.reset_for_song()
+        game_state.reset_for_song(num_players)
         game_state.active = True
 
     song_start_time_ns = time.monotonic_ns() + START_TIME_DELAY_NS
     song_processor_thread = threading.Thread(target=song_processor.runSongProcessing, args=(song_start_time_ns,), daemon=True)
     song_processor_thread.start()
 
-    result = play_level(song, song_start_time_ns, game_state, game_state_lock)
+    result = play_level(song, num_players, song_start_time_ns, game_state, game_state_lock)
 
     # Back to the menu: the song processor thread sees this and ends
     with game_state_lock:
@@ -54,10 +59,16 @@ def run_song(
     with game_state_lock:
         results = SongResults(
             score=game_state.score,
-            hit_counts=tuple(game_state.hit_counts),
-            notes_hit=game_state.notes_hit,
-            total_notes=sum(1 for note in song.notes if note.lane != Lane.NONE),
-            best_streak=game_state.best_streak,
+            players=tuple(
+                PlayerResults(
+                    score=player_state.score,
+                    hit_counts=tuple(player_state.hit_counts),
+                    notes_hit=player_state.notes_hit,
+                    total_notes=sum(1 for note in song.part(player) if note.lane != Lane.NONE),
+                    best_streak=player_state.best_streak,
+                )
+                for player, player_state in enumerate(game_state.players)
+            ),
         )
 
     return result, results
@@ -107,28 +118,36 @@ if __name__ == "__main__":
     esp_receive_thread.start()
     esp_send_thread.start()
 
+    def controllers_connected() -> tuple[bool, ...]:
+        # Whether each player's controller has sent a message recently, for the menu
+        now = time.monotonic_ns()
+        with game_state_lock:
+            return tuple(0 < last_seen and now - last_seen < CONNECTED_TIMEOUT_NS for last_seen in game_state.last_seen_ns)
+
     chair = ChairInput(menu_input_messages)
     song_index = 0
-    new_score = None  # (song index, rank, score) of a song just finished, shown on the leaderboard
-    results = None    # SongResults of a song just finished, shown on the results screen
+    num_players = None  # Chosen on the players screen, which opens first
+    new_score = None    # (song index, rank, score) of a song just finished, shown on the leaderboard
+    results = None      # SongResults of a song just finished, shown on the results screen
 
     # Alternate between the menus and songs until the player quits
     while True:
-        song_index = run_menu(chair, song_index, new_score, results)
-        if song_index is None:
+        choice = run_menu(chair, song_index, num_players, new_score, results, controllers_connected)
+        if choice is None:
             break
+        song_index, num_players = choice
 
         song = STATIC_LIBRARY[song_index]
-        result, song_results = run_song(song, game_state, game_state_lock, song_processor, song_input_messages)
+        result, song_results = run_song(song, num_players, game_state, game_state_lock, song_processor, song_input_messages)
 
         if result == "quit":
             break
 
-        # Only a song played to the end goes on the leaderboard
+        # Only a song played to the end goes on the leaderboard (the one for its number of players)
         new_score = None
         results = None
         if result == "finished":
-            rank = leaderboard.add_score(song.name, song_results.score)
+            rank = leaderboard.add_score(song.name, song_results.score, num_players)
             new_score = (song_index, rank, song_results.score)
             results = song_results
 

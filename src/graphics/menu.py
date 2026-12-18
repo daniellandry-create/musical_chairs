@@ -3,10 +3,10 @@
 #
 # Each button belongs to one or more lanes, laid out left to right like the lanes in a song.
 
-from src.shared.models import Lane, SongInputMessage, SongResults, HitType
+from src.shared.models import Lane, SongInputMessage, SongResults, PlayerResults, HitType, PLAYER_NAMES
 from src.shared.lib import STATIC_LIBRARY
 from src.shared import leaderboard
-from src.graphics.main import screen, bg_image, frame_clock, WIDTH, HEIGHT, render_outlined, render_logo, game_font, LANE_COLORS, IMAGES_DIR, HIT_LABELS
+from src.graphics.main import screen, bg_image, frame_clock, WIDTH, HEIGHT, render_outlined, render_logo, game_font, LANE_COLORS, IMAGES_DIR, HIT_LABELS, PLAYER_COLORS
 from dataclasses import dataclass
 from functools import cache
 from queue import Queue, Empty
@@ -26,6 +26,12 @@ class Button:
     lanes: tuple[Lane, ...]  # Lanes that point at this button (neighboring lanes, left to right)
     action: str
     color: tuple[int, int, int] | None = None  # Border color. None uses the lane's color (or gold if it covers several lanes).
+
+# The first page, and the page after each finished song: how many are playing
+PLAYERS_BUTTONS = (
+    Button("1 Player", (Lane.A, Lane.B), "one player", PLAYER_COLORS[0]),
+    Button("2 Players", (Lane.C, Lane.D), "two players", PLAYER_COLORS[1]),
+)
 
 MAIN_BUTTONS = (
     Button("Previous Song", (Lane.A,), "previous"),
@@ -133,10 +139,30 @@ leaderboard_title_image = render_logo([("Leaderboard", round(HEIGHT * 0.09))], t
 song_complete_image = render_logo([("Song Complete!", round(HEIGHT * 0.1))])
 new_high_score_image = render_logo([("New High Score!", round(HEIGHT * 0.1))])
 
-HINT = "Turn the chair to a button, then touch to select        Esc: quit"
+# Players page: a card above each button describing that mode, with whether its controllers are connected
+PLAYERS_CARD_TOP = round(HEIGHT * 0.33)
+PLAYERS_CARD_HEIGHT = round(HEIGHT * 0.38)
+CONNECTED_COLOR = (60, 220, 110)
+DISCONNECTED_COLOR = (255, 90, 90)
+# What each mode is called, and what its players play on (indexed by player)
+MODE_NAMES = {1: "1 Player", 2: "2 Players"}
+PLAYER_CONTROLLERS = ("Chair", "Drum pads")
 
-# Pages: "main" (choose a song), "confirm" (the pop-up after Play), "leaderboard",
-# "results" (after finishing a song, before its leaderboard)
+# Results screen in 2-player songs: wider, with a column per player
+DUO_RESULTS_PANEL_WIDTH = round(WIDTH * 0.84)
+
+HINT = "Turn the chair to a button, then touch to select"
+# What Esc does on each page, shown at the end of the hint
+ESC_HINTS = {
+    "players": "Esc: quit",
+    "main": "Esc: change players",
+    "confirm": "Esc: back",
+    "leaderboard": "Esc: back",
+    "results": "Esc: continue",
+}
+
+# Pages: "players" (1 or 2 players), "main" (choose a song), "confirm" (the pop-up after Play),
+# "leaderboard", "results" (after finishing a song, before its leaderboard)
 
 # ----------------------------------------
 # Chair input
@@ -172,6 +198,7 @@ class ChairInput:
 
 # The buttons on each page of the menu
 PAGE_BUTTONS = {
+    "players": PLAYERS_BUTTONS,
     "main": MAIN_BUTTONS,
     "confirm": CONFIRM_BUTTONS,
     "leaderboard": LEADERBOARD_BUTTONS,
@@ -218,6 +245,13 @@ def draw_buttons(buttons, pointed_lane):
         border_color = color if lit else tuple(round(c * BUTTON_DIM) for c in color)
         pygame.draw.rect(screen, border_color, rect, width=BUTTON_LIT_BORDER if lit else BUTTON_BORDER, border_radius=BUTTON_RADIUS)
         blit_text(BUTTON_FONT, button.label, TEXT_COLOR if lit else DIM_TEXT_COLOR, rect.center)
+
+def draw_hint(page):
+    blit_text(HINT_FONT, f"{HINT}        {ESC_HINTS[page]}", DIM_TEXT_COLOR, (WIDTH // 2, round(HEIGHT * 0.95)))
+
+def mode_text(num_players):
+    # e.g. "2 Players: Guitar + Drums"
+    return f"{MODE_NAMES[num_players]}: {' + '.join(PLAYER_NAMES[:num_players])}"
 
 def blit_text(font, text, color, center, surface=None):
     # Draws text centered on a point, on the screen unless another surface is given
@@ -275,11 +309,46 @@ def draw_cover_and_text_area(panel: pygame.Rect, song, surface=None):
     text_width = panel.right - COVER_MARGIN - text_left
     return text_left, text_width, text_left + text_width // 2
 
-def song_details_image(song_index, scores: leaderboard.Leaderboard, size):
+def draw_players(pointed_lane, num_players, connected):
+    # The page choosing 1 or 2 players: a card above each button saying who plays what, and
+    # whether their controllers are connected. num_players: the mode last played (its card's
+    # border is gold), or None. connected: whether each player's controller is connected.
+    screen.blit(bg_image, (0, 0))
+    screen.blit(title_image, title_image.get_rect(center=(WIDTH // 2, round(HEIGHT * TITLE_Y))))
+    blit_text(SONG_FONT, "How many players?", TEXT_COLOR, (WIDTH // 2, round(HEIGHT * 0.285)))
+
+    for button, mode in zip(PLAYERS_BUTTONS, (1, 2)):
+        # Each card is as wide as its button, and directly above it
+        below = button_rect(button)
+        card = pygame.Rect(below.left, PLAYERS_CARD_TOP, below.width, PLAYERS_CARD_HEIGHT)
+        surface = pygame.Surface(card.size, pygame.SRCALPHA)
+        pygame.draw.rect(surface, PANEL_COLOR, surface.get_rect(), border_radius=PANEL_RADIUS)
+        screen.blit(surface, card)
+        if mode == num_players:
+            pygame.draw.rect(screen, LABEL_COLOR, card, width=3, border_radius=PANEL_RADIUS)
+
+        x = card.centerx
+        blit_text(SONG_FONT, MODE_NAMES[mode], TEXT_COLOR, (x, card.top + card.height * 0.14))
+        blit_text(INFO_FONT, "Play together, adding up your scores" if mode == 2 else "Play the guitar part on your own",
+                  DIM_TEXT_COLOR, (x, card.top + card.height * 0.3))
+
+        # A row for each player in this mode: their part, controller and connection
+        for player in range(mode):
+            y = card.top + card.height * (0.5 + 0.22 * player)
+            color = PLAYER_COLORS[player]
+            blit_text(INFO_FONT, f"Player {player + 1}: {PLAYER_NAMES[player]} ({PLAYER_CONTROLLERS[player]})", color, (x, y))
+            is_connected = connected[player] if player < len(connected) else False
+            blit_text(HINT_FONT, "Connected" if is_connected else "Not connected",
+                      CONNECTED_COLOR if is_connected else DISCONNECTED_COLOR, (x, y + card.height * 0.09))
+
+    draw_buttons(PLAYERS_BUTTONS, pointed_lane)
+    draw_hint("players")
+
+def song_details_image(song_index, scores: leaderboard.Leaderboard, size, num_players):
     # The main menu panel's contents (cover, song number, name, difficulty, high score),
     # on a see-through surface the size of the panel, so it can slide around inside the panel
     song = STATIC_LIBRARY[song_index]
-    best = leaderboard.top_scores(scores, song.name, 1)
+    best = leaderboard.top_scores(scores, song.name, 1, num_players)
     details = pygame.Surface(size, pygame.SRCALPHA)
     area = details.get_rect()
 
@@ -291,14 +360,14 @@ def song_details_image(song_index, scores: leaderboard.Leaderboard, size):
     blit_text(INFO_FONT, high_score, LABEL_COLOR, (x, area.height * 0.8), details)
     return details
 
-def draw_main_menu(song_index, scores: leaderboard.Leaderboard, pointed_lane, slide=None):
+def draw_main_menu(song_index, scores: leaderboard.Leaderboard, pointed_lane, num_players, slide=None):
     # slide: (start time in ms, direction, previous song index) while switching songs, else None.
     # direction is 1 when going to the previous song (details move right), -1 for the next song.
     screen.blit(bg_image, (0, 0))
     screen.blit(title_image, title_image.get_rect(center=(WIDTH // 2, round(HEIGHT * TITLE_Y))))
 
     panel = draw_panel(MAIN_PANEL_TOP, MAIN_PANEL_HEIGHT, width=MAIN_PANEL_WIDTH)
-    details = song_details_image(song_index, scores, panel.size)
+    details = song_details_image(song_index, scores, panel.size, num_players)
 
     progress = 1.0 if slide is None else (pygame.time.get_ticks() - slide[0]) / SLIDE_MS
     if progress >= 1.0:
@@ -308,16 +377,19 @@ def draw_main_menu(song_index, scores: leaderboard.Leaderboard, pointed_lane, sl
         # other, both cut off at the panel's edges. Eased, so they slow as they arrive.
         _, direction, old_index = slide
         shift = round(panel.width * (1 - (1 - progress) ** 3)) * direction
-        old_details = song_details_image(old_index, scores, panel.size)
+        old_details = song_details_image(old_index, scores, panel.size, num_players)
         screen.set_clip(panel)
         screen.blit(old_details, panel.move(shift, 0))
         screen.blit(details, panel.move(shift - direction * panel.width, 0))
         screen.set_clip(None)
 
-    draw_buttons(MAIN_BUTTONS, pointed_lane)
-    blit_text(HINT_FONT, HINT, DIM_TEXT_COLOR, (WIDTH // 2, round(HEIGHT * 0.95)))
+    # Between the panel and the buttons: who is playing (the high score above is for this mode)
+    blit_text(INFO_FONT, mode_text(num_players), PLAYER_COLORS[num_players - 1], (WIDTH // 2, round(HEIGHT * 0.705)))
 
-def draw_confirm(song_index, scores: leaderboard.Leaderboard, pointed_lane):
+    draw_buttons(MAIN_BUTTONS, pointed_lane)
+    draw_hint("main")
+
+def draw_confirm(song_index, pointed_lane, num_players):
     # The background, darkened, with a pop-up asking to confirm the song
     song = STATIC_LIBRARY[song_index]
     screen.blit(bg_image, (0, 0))
@@ -332,30 +404,32 @@ def draw_confirm(song_index, scores: leaderboard.Leaderboard, pointed_lane):
     x = popup.centerx
     blit_text(INFO_FONT, "Ready to play?", LABEL_COLOR, (x, popup.top + popup.height * 0.2))
     blit_text(SONG_FONT, song.name, TEXT_COLOR, (x, popup.top + popup.height * 0.45))
-    blit_text(INFO_FONT, song.difficulty, DIM_TEXT_COLOR, (x, popup.top + popup.height * 0.66))
+    blit_text(INFO_FONT, f"{song.difficulty}  -  {mode_text(num_players)}", DIM_TEXT_COLOR, (x, popup.top + popup.height * 0.66))
     blit_text(HINT_FONT, "Turn right and touch to start", DIM_TEXT_COLOR, (x, popup.top + popup.height * 0.85))
 
     draw_buttons(CONFIRM_BUTTONS, pointed_lane)
-    blit_text(HINT_FONT, HINT, DIM_TEXT_COLOR, (WIDTH // 2, round(HEIGHT * 0.95)))
+    draw_hint("confirm")
 
-def draw_leaderboard(song_index, scores: leaderboard.Leaderboard, pointed_lane, new_score):
-    # new_score is (song index, rank, score) for a score just set, to highlight it, or None
+def draw_leaderboard(song_index, scores: leaderboard.Leaderboard, pointed_lane, new_score, num_players):
+    # new_score is (song index, rank, score) for a score just set, to highlight it, or None.
+    # Shows the board for num_players: 1-player and 2-player scores are kept apart.
     song = STATIC_LIBRARY[song_index]
-    entries = leaderboard.top_scores(scores, song.name, LEADERBOARD_SIZE)
+    entries = leaderboard.top_scores(scores, song.name, LEADERBOARD_SIZE, num_players)
     new_rank = new_score[1] if new_score is not None and new_score[0] == song_index else None
 
     screen.blit(bg_image, (0, 0))
     screen.blit(leaderboard_title_image, leaderboard_title_image.get_rect(center=(WIDTH // 2, round(HEIGHT * 0.08))))
 
-    panel = draw_panel(round(HEIGHT * 0.15), round(HEIGHT * 0.57))
+    panel = draw_panel(round(HEIGHT * 0.15), round(HEIGHT * 0.59))
     row_height = round(HEIGHT * 0.039)
-    blit_text(SONG_FONT, song.name, TEXT_COLOR, (panel.centerx, panel.top + round(HEIGHT * 0.045)))
+    blit_text_fitted(SONG_FONT, song.name, TEXT_COLOR, (panel.centerx, panel.top + round(HEIGHT * 0.04)), panel.width - 2 * PANEL_RADIUS)
+    blit_text(LABEL_FONT, MODE_NAMES[num_players].upper(), PLAYER_COLORS[num_players - 1], (panel.centerx, panel.top + round(HEIGHT * 0.085)))
 
     # Columns: rank, score, date
     rank_x = panel.left + panel.width * 0.14
     score_x = panel.left + panel.width * 0.45
     date_x = panel.left + panel.width * 0.78
-    y = panel.top + round(HEIGHT * 0.105)
+    y = panel.top + round(HEIGHT * 0.128)
     for text, x in (("RANK", rank_x), ("SCORE", score_x), ("DATE", date_x)):
         blit_text(LABEL_FONT, text, LABEL_COLOR, (x, y))
     y += row_height
@@ -385,20 +459,39 @@ def draw_leaderboard(song_index, scores: leaderboard.Leaderboard, pointed_lane, 
 
     # A new score that didn't make the top 10 is shown under the table
     if new_rank is not None and new_rank >= LEADERBOARD_SIZE:
-        blit_text(INFO_FONT, f"Your score: {new_score[2]:,} (#{new_rank + 1})", LABEL_COLOR, (panel.centerx, panel.bottom - row_height))
+        blit_text(INFO_FONT, f"Your score: {new_score[2]:,} (#{new_rank + 1})", LABEL_COLOR, (panel.centerx, panel.bottom - round(row_height * 0.7)))
 
     draw_buttons(LEADERBOARD_BUTTONS, pointed_lane)
-    blit_text(HINT_FONT, HINT, DIM_TEXT_COLOR, (WIDTH // 2, round(HEIGHT * 0.95)))
+    draw_hint("leaderboard")
+
+def draw_hit_counts(player: PlayerResults, left, width, top_y, row_gap, count):
+    # Each judgement's count, two to a row: its label (in its color) left of the number
+    gap = round(HEIGHT * 0.012)
+    for i, hit_type in enumerate((HitType.PERFECT, HitType.GREAT, HitType.NICE, HitType.MISS)):
+        text, color = HIT_LABELS[hit_type]
+        center_x = left + width * (0.3 if i % 2 == 0 else 0.75)
+        y = top_y + row_gap * (i // 2)
+        label = INFO_FONT.render(text, True, color)
+        number = INFO_FONT.render(f"{count(player.hit_counts[hit_type])}", True, TEXT_COLOR)
+        screen.blit(label, label.get_rect(midright=(center_x - gap, y)))
+        screen.blit(number, number.get_rect(midleft=(center_x + gap, y)))
+
+def notes_hit_text(player: PlayerResults, count):
+    percent = round(100 * player.notes_hit / player.total_notes) if player.total_notes else 0
+    return f"Notes hit: {count(player.notes_hit)} / {player.total_notes}  ({count(percent)}%)"
 
 def draw_results(song_index, results: SongResults, rank, pointed_lane, elapsed_ms):
     # How the song just finished went. rank is its place on the leaderboard (0 = best).
     # elapsed_ms: time since the screen opened, for counting the numbers up.
+    # 1 player: the score and their stats. 2 players: the team score, then a column of
+    # stats for each player.
     song = STATIC_LIBRARY[song_index]
     screen.blit(bg_image, (0, 0))
     heading = new_high_score_image if rank == 0 else song_complete_image
     screen.blit(heading, heading.get_rect(center=(WIDTH // 2, round(HEIGHT * RESULTS_HEADING_Y))))
 
-    panel = draw_panel(RESULTS_PANEL_TOP, RESULTS_PANEL_HEIGHT, width=MAIN_PANEL_WIDTH)
+    duo = results.num_players > 1
+    panel = draw_panel(RESULTS_PANEL_TOP, RESULTS_PANEL_HEIGHT, width=DUO_RESULTS_PANEL_WIDTH if duo else MAIN_PANEL_WIDTH)
     text_left, text_width, x = draw_cover_and_text_area(panel, song)
 
     # Numbers count up from 0, slowing as they reach their final values
@@ -409,26 +502,33 @@ def draw_results(song_index, results: SongResults, rank, pointed_lane, elapsed_m
         return panel.top + panel.height * fraction
 
     blit_text_fitted(SONG_FONT, song.name, TEXT_COLOR, (x, row_y(0.1)), text_width)
-    blit_text(LABEL_FONT, "SCORE", LABEL_COLOR, (x, row_y(0.24)))
-    blit_text(RESULTS_SCORE_FONT, f"{count(results.score):,}", TEXT_COLOR, (x, row_y(0.36)))
 
-    # Each judgement's count, two to a row: its label (in its color) left of the number
-    gap = round(HEIGHT * 0.012)
-    for i, hit_type in enumerate((HitType.PERFECT, HitType.GREAT, HitType.NICE, HitType.MISS)):
-        text, color = HIT_LABELS[hit_type]
-        center_x = text_left + text_width * (0.3 if i % 2 == 0 else 0.75)
-        y = row_y(0.53 + 0.12 * (i // 2))
-        label = INFO_FONT.render(text, True, color)
-        number = INFO_FONT.render(f"{count(results.hit_counts[hit_type])}", True, TEXT_COLOR)
-        screen.blit(label, label.get_rect(midright=(center_x - gap, y)))
-        screen.blit(number, number.get_rect(midleft=(center_x + gap, y)))
+    if not duo:
+        player = results.players[0]
+        blit_text(LABEL_FONT, "SCORE", LABEL_COLOR, (x, row_y(0.24)))
+        blit_text(RESULTS_SCORE_FONT, f"{count(results.score):,}", TEXT_COLOR, (x, row_y(0.36)))
+        draw_hit_counts(player, text_left, text_width, row_y(0.53), panel.height * 0.12, count)
+        blit_text(INFO_FONT, notes_hit_text(player, count), LABEL_COLOR, (x, row_y(0.79)))
+        blit_text(INFO_FONT, f"Best streak: {count(player.best_streak)}", LABEL_COLOR, (x, row_y(0.9)))
+    else:
+        blit_text(LABEL_FONT, "TEAM SCORE", LABEL_COLOR, (x, row_y(0.21)))
+        blit_text(RESULTS_SCORE_FONT, f"{count(results.score):,}", TEXT_COLOR, (x, row_y(0.31)))
 
-    percent = round(100 * results.notes_hit / results.total_notes) if results.total_notes else 0
-    blit_text(INFO_FONT, f"Notes hit: {count(results.notes_hit)} / {results.total_notes}  ({count(percent)}%)", LABEL_COLOR, (x, row_y(0.79)))
-    blit_text(INFO_FONT, f"Best streak: {count(results.best_streak)}", LABEL_COLOR, (x, row_y(0.9)))
+        # A column per player, split by a faint line
+        column_width = text_width / len(results.players)
+        divider_x = round(text_left + column_width)
+        pygame.draw.line(screen, DIM_TEXT_COLOR, (divider_x, row_y(0.42)), (divider_x, row_y(0.95)), 1)
+        for index, player in enumerate(results.players):
+            left = text_left + column_width * index
+            center_x = left + column_width / 2
+            name = f"{PLAYER_NAMES[index].upper()}:  {count(player.score):,}"
+            blit_text(INFO_FONT, name, PLAYER_COLORS[index], (center_x, row_y(0.46)))
+            draw_hit_counts(player, left, column_width, row_y(0.58), panel.height * 0.1, count)
+            blit_text_fitted(INFO_FONT, notes_hit_text(player, count), LABEL_COLOR, (center_x, row_y(0.79)), column_width * 0.94)
+            blit_text(INFO_FONT, f"Best streak: {count(player.best_streak)}", LABEL_COLOR, (center_x, row_y(0.9)))
 
     draw_buttons(RESULTS_BUTTONS, pointed_lane)
-    blit_text(HINT_FONT, HINT, DIM_TEXT_COLOR, (WIDTH // 2, round(HEIGHT * 0.95)))
+    draw_hint("results")
 
 def make_fanfare():
     # A short distorted power-chord riff (E5, G5, then a held A5 with a cymbal crash), made
@@ -496,16 +596,26 @@ def stop_win_sound():
 # Menu loop
 # ----------------------------------------
 
-def run_menu(chair: ChairInput, song_index: int, new_score=None, results: SongResults | None = None) -> int | None:
-    # Shows the menus until the player picks a song to play.
-    # Starts on the main menu, or, after a song is finished:
+def run_menu(chair: ChairInput, song_index: int, num_players: int | None, new_score=None,
+             results: SongResults | None = None, player_status=None) -> tuple[int, int] | None:
+    # Shows the menus until the players pick a song to play.
+    # Starts on the players page if num_players is None (the game just started), on the main
+    # menu otherwise, or, after a song is finished:
     # - on the results screen if results is given (then the leaderboard)
     # - on the leaderboard if only new_score is given
-    # new_score: (song index, rank, score) for a song just finished, so the player sees where they placed.
-    # Returns the index of the song to play in STATIC_LIBRARY, or None to quit.
+    # Leaving that leaderboard goes to the players page, so the next group can choose.
+    # new_score: (song index, rank, score) for a song just finished, so the players see where they placed.
+    # player_status: a function returning whether each player's controller is connected, or None.
+    # Returns (index of the song in STATIC_LIBRARY, number of players), or None to quit.
     chair.clear()
     scores = leaderboard.load_leaderboard()
-    page = "leaderboard" if new_score is not None else "main"
+    page = "main"
+    if num_players is None:
+        page = "players"
+    elif new_score is not None:
+        page = "leaderboard"
+    after_song = new_score is not None  # Leaving the leaderboard goes to the players page
+    score_players = num_players  # The board new_score is on, so it's only highlighted there
     slide = None  # Song switch animation on the main menu: see draw_main_menu
 
     results_opened_ms = 0
@@ -514,16 +624,26 @@ def run_menu(chair: ChairInput, song_index: int, new_score=None, results: SongRe
         results_opened_ms = pygame.time.get_ticks()
         play_win_sound()
 
+    def leave_leaderboard():
+        nonlocal after_song
+        page = "players" if after_song else "main"
+        after_song = False
+        return page
+
     while True:
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 return None
             if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                if page == "main":
+                if page == "players":
                     return None
                 if page == "results":
                     stop_win_sound()
                     page = "leaderboard"
+                elif page == "leaderboard":
+                    page = leave_leaderboard()
+                elif page == "main":
+                    page = "players"
                 else:
                     page = "main"
 
@@ -538,32 +658,39 @@ def run_menu(chair: ChairInput, song_index: int, new_score=None, results: SongRe
                 if page == "main":
                     slide = (pygame.time.get_ticks(), direction, song_index)
                 song_index = (song_index - direction) % len(STATIC_LIBRARY)
+            elif button.action in ("one player", "two players"):
+                num_players = 1 if button.action == "one player" else 2
+                page = "main"
             elif button.action == "continue":
                 stop_win_sound()
                 page = "leaderboard"
             elif button.action == "play":
                 page = "confirm"
             elif button.action == "start":
-                return song_index
+                return song_index, num_players
             elif button.action == "cancel":
                 page = "main"
             elif button.action == "leaderboard":
                 page = "leaderboard"
             elif button.action == "exit":
-                page = "main"
+                page = leave_leaderboard()
 
             # Only act on the first press each frame, so one press can't also select a button on the next page
             break
 
-        if page == "main":
-            draw_main_menu(song_index, scores, chair.pointed_lane, slide)
+        if page == "players":
+            connected = player_status() if player_status is not None else ()
+            draw_players(chair.pointed_lane, num_players, connected)
+        elif page == "main":
+            draw_main_menu(song_index, scores, chair.pointed_lane, num_players, slide)
         elif page == "results":
             rank = new_score[1] if new_score is not None else None
             draw_results(song_index, results, rank, chair.pointed_lane, pygame.time.get_ticks() - results_opened_ms)
         elif page == "confirm":
-            draw_confirm(song_index, scores, chair.pointed_lane)
+            draw_confirm(song_index, chair.pointed_lane, num_players)
         else:
-            draw_leaderboard(song_index, scores, chair.pointed_lane, new_score)
+            highlight = new_score if num_players == score_players else None
+            draw_leaderboard(song_index, scores, chair.pointed_lane, highlight, num_players)
 
         pygame.display.flip()
         frame_clock.tick(60)

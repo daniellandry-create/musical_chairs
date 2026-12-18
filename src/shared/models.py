@@ -10,6 +10,22 @@ NS_PER_MIN = 60 * 10 ** 9
 DIFFICULTIES = ("Easy", "Medium", "Hard")
 
 # ----------------------------------------
+# Players
+# ----------------------------------------
+
+# Players are numbered from 0 inside the game. Over the network (in ESP32 messages) they
+# are numbered from 1, so a message with player 0 is clearly malformed.
+# - Player 1 (index 0): the chair. Plays the song's main part on four lanes, by turning to
+#   point at a lane and touching the sensor. Also controls the menus.
+# - Player 2 (index 1): the drums. Plays the song's drum part on two lanes, one touch sensor
+#   (pad) per lane. Only in 2-player mode.
+PLAYER_1 = 0
+PLAYER_2 = 1
+MAX_PLAYERS = 2
+PLAYER_LANE_COUNTS = (4, 2)        # Lanes each player plays
+PLAYER_NAMES = ("Guitar", "Drums")  # Each player's part, as shown in the game
+
+# ----------------------------------------
 # Song Datatypes
 # ----------------------------------------
 
@@ -67,52 +83,80 @@ class StaticSong:
     # album_cover:
     # - Name of the song's cover image in src/graphics/assets/images/album_covers ("" for none)
     album_cover: str = ""
+    # drum_notes:
+    # - Player 2's part in 2-player mode, sorted by timestamp like notes. Lanes are A (left
+    #   pad) and B (right pad) only. Empty if no drum part has been recorded; the song
+    #   library then generates one (see src/shared/lib.py).
+    drum_notes: tuple[StaticNote, ...] = ()
+    # drums_generated:
+    # - True if drum_notes was generated from notes rather than recorded. Not saved.
+    drums_generated: bool = False
+
+    def part(self, player: int) -> tuple[StaticNote, ...]:
+        # The notes a player plays: the main part for player 1, the drum part for player 2
+        return self.notes if player == PLAYER_1 else self.drum_notes
+
+    @staticmethod
+    def quantize_notes(notes: tuple[StaticNote, ...], bpm: int, intervals: int) -> tuple[StaticNote, ...]:
+        # Snaps each note's time and duration to the nearest of `intervals` slots per beat
+        ns_per_beat = NS_PER_MIN / bpm
+        ns_per_interval = ns_per_beat / intervals
+        return tuple(
+            StaticNote(
+                int(round(note.timestamp / ns_per_interval) * ns_per_interval + 0.5),
+                note.lane,
+                int(round(note.duration / ns_per_interval) * ns_per_interval + 0.5),
+                note.id
+            )
+            for note in notes
+        )
 
     @classmethod
     def quantized(cls, song: Self, bpm: int, intervals: int):
-        ns_per_beat = NS_PER_MIN / bpm
-        ns_per_interval = ns_per_beat / intervals
+        def quantize(notes):
+            return cls.quantize_notes(notes, bpm, intervals)
 
-        notes = []
-
-        for note in song.notes:
-            quantized_timestamp = int(round(note.timestamp / ns_per_interval) * ns_per_interval + 0.5)
-            quantized_duration = int(round(note.duration / ns_per_interval) * ns_per_interval + 0.5)
-
-            notes.append(StaticNote(
-                quantized_timestamp,
-                note.lane,
-                quantized_duration,
-                note.id
-            ))
-
+        # Both parts are snapped to the beat. A generated drum part is left as it is: it was
+        # made from the notes before quantizing, so it's made again from the new ones instead.
+        if song.drums_generated:
+            return replace(song, notes=quantize(song.notes), drum_notes=(), drums_generated=False)
         # Keep the song's other details (name, audio file, difficulty, album cover)
-        return replace(song, notes=tuple(notes))
+        return replace(song, notes=quantize(song.notes), drum_notes=quantize(song.drum_notes))
 
     @classmethod
     def from_dict(cls, data):
-        return cls(
-            name=data["name"],
-            notes=tuple(
+        def read_notes(notes):
+            return tuple(
                 StaticNote(
                     timestamp=note["timestamp"],
                     lane=Lane(note["lane"]),
                     duration=note["duration"],
                     id=note["id"]
                 )
-                for note in data["notes"]
-            ),
+                for note in notes
+            )
+
+        return cls(
+            name=data["name"],
+            notes=read_notes(data["notes"]),
             audio_file=data.get("audio_file", ""),
             difficulty=data.get("difficulty", "Medium"),
             album_cover=data.get("album_cover", ""),
+            drum_notes=read_notes(data.get("drum_notes", [])),
         )
 
     def saveToJSON(self, fname: str):
         if not fname.endswith(".json"):
             fname += ".json"
 
+        data = asdict(self)
+        del data["drums_generated"]
+        if self.drums_generated:
+            # A generated drum part is made again on loading, so it isn't saved
+            data["drum_notes"] = []
+
         with open(fname, "w") as f:
-            json.dump(asdict(self), f, indent=4)
+            json.dump(data, f, indent=4)
 
 @dataclass
 class DisplayedSong:
@@ -126,10 +170,13 @@ class DisplayedSong:
 
     @classmethod
     def fromStaticSong(cls, song: StaticSong):
-        note_bank = [DisplayedNote(static_note, True) for static_note in reversed(song.notes)]
-        viewable_notes = deque([])
+        return cls.fromNotes(song.notes)
 
-        return cls(note_bank, viewable_notes)
+    @classmethod
+    def fromNotes(cls, notes):
+        # From one player's part of a song (StaticSong.part), sorted by timestamp
+        note_bank = [DisplayedNote(static_note, True) for static_note in reversed(notes)]
+        return cls(note_bank, deque([]))
 
     @classmethod
     def create_displayedSong(cls, static_song: StaticSong) -> "DisplayedSong":
@@ -156,17 +203,21 @@ class ProcessedSong:
     lanes: list[list[StaticNote]]
 
     @classmethod
-    def fromStaticSong(cls, song: StaticSong):
-        # Create an empty stack for each of the four lanes
-        lanes = [[] for _ in range(4)]
+    def fromNotes(cls, notes: tuple[StaticNote, ...], lane_count: int = 4):
+        # Create an empty stack for each lane
+        lanes = [[] for _ in range(lane_count)]
 
-        # Reverse the notes of the song, so that way the last notes get
-        # pushed to the stack first
-        for note in reversed(song.notes):
-            if note.lane != Lane.NONE:
+        # Reverse the notes, so that way the last notes get pushed to the stack first
+        for note in reversed(notes):
+            if Lane.NONE < note.lane < lane_count:
                 lanes[note.lane].append(note)
 
         return cls(lanes)
+
+    @classmethod
+    def fromStaticSong(cls, song: StaticSong):
+        # Player 1's part, on four lanes
+        return cls.fromNotes(song.notes, 4)
 
 # ----------------------------------------
 # Game State Datatypes
@@ -188,29 +239,18 @@ class LaneState:
     hit_type: HitType | None = None
 
 @dataclass
-class GameState:
-    # If the game is currently active
-    active: bool = False
-    # Current score earned
-    score: int = 0
-    # Number of players chosen in the menu (not used yet)
-    num_players: int = 1
+class PlayerState:
+    # One player's part of the game state during a song
 
-    # Lane that the chair is currently hovering over
-    hovered_lane: Lane = Lane.NONE
-    # What to display in each of the lanes currently
+    # Score this player has earned. The team score is the sum of every player's.
+    score: int = 0
+    # What to display in each of the player's lanes currently
     lane_states: list[LaneState] = field(default_factory=lambda: [LaneState() for _ in range(4)])
 
     # IDs of notes that have been hit and should be hidden
     hide_ids: list[int] = field(default_factory=list)
     # IDs of extended notes that have been released, so their tails should be hidden
     release_ids: list[int] = field(default_factory=list)
-
-    # Whether the chair faces backwards, into the zone used to exit a song
-    facing_back: bool = False
-    # When the player started holding the button while facing backwards (monotonic ns),
-    # or None if they aren't. Held long enough, this exits the song.
-    exit_hold_start_ns: int | None = None
 
     # Hit stats for the song, shown during it (streak) and on the results screen after it
     # streak: notes hit in a row. A miss (a mistimed press, a bad release or a skipped note) resets it.
@@ -221,27 +261,62 @@ class GameState:
     # Count of each judgement, indexed by HitType. Skipped notes count as MISS.
     hit_counts: list[int] = field(default_factory=lambda: [0] * len(HitType))
 
-    def reset_for_song(self):
+    @classmethod
+    def for_player(cls, player: int):
+        return cls(lane_states=[LaneState() for _ in range(PLAYER_LANE_COUNTS[player])])
+
+@dataclass
+class GameState:
+    # If the game is currently active
+    active: bool = False
+    # Number of players in the current song (1 or 2), chosen in the menu
+    num_players: int = 1
+    # Each player's state, indexed by player (PLAYER_1, PLAYER_2). One per player in the song.
+    players: list[PlayerState] = field(default_factory=lambda: [PlayerState.for_player(PLAYER_1)])
+
+    # Lane that the chair (player 1) is currently hovering over
+    hovered_lane: Lane = Lane.NONE
+
+    # Whether the chair faces backwards, into the zone used to exit a song
+    facing_back: bool = False
+    # When the player started holding the button while facing backwards (monotonic ns),
+    # or None if they aren't. Held long enough, this exits the song.
+    exit_hold_start_ns: int | None = None
+
+    # When a message was last received from each player's ESP32 (monotonic ns, 0 = never),
+    # so the menu can show which controllers are connected
+    last_seen_ns: list[int] = field(default_factory=lambda: [0] * MAX_PLAYERS)
+
+    @property
+    def score(self) -> int:
+        # The team score: every player's score added together
+        return sum(player.score for player in self.players)
+
+    def reset_for_song(self, num_players: int = 1):
         # Clear everything left over from the last song. The lane the chair points at is kept,
         # since the chair hasn't moved.
-        self.score = 0
-        self.lane_states = [LaneState() for _ in range(4)]
-        self.hide_ids.clear()
-        self.release_ids.clear()
+        self.num_players = num_players
+        self.players = [PlayerState.for_player(player) for player in range(num_players)]
         self.exit_hold_start_ns = None
-        self.streak = 0
-        self.best_streak = 0
-        self.notes_hit = 0
-        self.hit_counts = [0] * len(HitType)
 
 @dataclass(frozen=True)
-class SongResults:
-    # How a finished song went, for the results screen
+class PlayerResults:
+    # How one player's part of a finished song went
     score: int
     hit_counts: tuple[int, ...]  # Count of each judgement, indexed by HitType
     notes_hit: int
     total_notes: int
     best_streak: int
+
+@dataclass(frozen=True)
+class SongResults:
+    # How a finished song went, for the results screen
+    score: int                          # Team score: every player's score added together
+    players: tuple[PlayerResults, ...]  # Indexed by player (PLAYER_1, PLAYER_2)
+
+    @property
+    def num_players(self) -> int:
+        return len(self.players)
 
 # ----------------------------------------
 # ESP32 Message Datatypes
@@ -249,9 +324,13 @@ class SongResults:
 
 @dataclass(frozen=True)
 class SongInputMessage:
-    # What lane the chair is pointing towards
+    # Which player's ESP32 sent the message (PLAYER_1 or PLAYER_2)
+    player: int
+    # Player 1: what lane the chair is pointing towards.
+    # Player 2: which drum pad was pressed or released (Lane.A = left, Lane.B = right), or
+    # Lane.NONE for a heartbeat message with no press or release.
     lane: Lane
-    # Whether the button is pressed or not
+    # Whether the button (for player 2, the pad in lane) is pressed or not
     pressed: bool
     # (Event) Whether a button was just pressed
     event_pressed: bool
@@ -268,6 +347,9 @@ class BuzzLocation(IntEnum):
     NONE = 0
     ARM = 1
     BACK = 2
+    # The drum pads' motors. Must match BuzzLocation in drum_controller.ino.
+    LEFT_PAD = 3
+    RIGHT_PAD = 4
 
 class BuzzType(IntEnum):
     NICE = 0
