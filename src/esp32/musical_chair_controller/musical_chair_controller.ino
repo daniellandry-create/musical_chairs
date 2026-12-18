@@ -117,7 +117,7 @@ bool motorOn = false;
 unsigned long vibrationStepStart = 0; // When the current buzz or gap started
 
 // Lane change buzz (the left motor): a quick buzz each time the chair turns to a different lane
-const unsigned long LANE_CHANGE_BUZZ_MS = 60;
+const unsigned long LANE_CHANGE_BUZZ_MS = 150;
 int lastBuzzedLane = LANE_NONE; // Lane at the last lane change buzz
 bool laneBuzzOn = false;
 unsigned long laneBuzzStart = 0; // When the current lane change buzz started
