@@ -101,7 +101,7 @@ WiFiUDP udp;
 unsigned int localPort = 9999;
 
 // RPi IP address and port (the same as in the chair's controller)
-IPAddress piIP(10, 66, 126, 124);
+IPAddress piIP(10, 67, 75, 220);
 unsigned int piPort = 8888;
 
 // WiFi name
