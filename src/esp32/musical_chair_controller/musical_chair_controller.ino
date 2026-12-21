@@ -71,7 +71,7 @@ WiFiUDP udp;
 unsigned int localPort = 9999;
 
 // RPi IP address and port
-IPAddress piIP(10, 66, 126, 124);
+IPAddress piIP(10, 67, 75, 220);
 unsigned int piPort = 8888;
 
 // This controller's player number, sent with every message so the Pi can tell the
@@ -86,7 +86,8 @@ char packetBuffer[255];
 
 // Pins
 const int TOUCH_PIN = 7;
-const int VIBRATION_PIN = 4; // Driven high to run the vibration motor
+const int RIGHT_VIBRATION_PIN = 4; // Driven high to run the right vibration motor, which buzzes for hits
+const int LEFT_VIBRATION_PIN = 5; // Driven high to run the left vibration motor, which buzzes on each lane change
 
 // IMU pins (BNO08x over SPI)
 //   VCC, PS0, PS1 -> 3V3     (PS0 = PS1 = high selects SPI)
@@ -109,11 +110,17 @@ const VibrationPattern NICE_VIBRATION = {1, 100, 0}; // One short buzz
 const VibrationPattern GREAT_VIBRATION = {2, 100, 100}; // Two short buzzes
 const VibrationPattern PERFECT_VIBRATION = {1, 400, 0}; // One long buzz
 
-// Vibration motor state
+// Hit vibration state (the right motor)
 const VibrationPattern *vibration = nullptr; // Pattern being played, or nullptr if the motor is idle
 int buzzesLeft = 0; // Buzzes still to finish in the pattern, including the current one
 bool motorOn = false;
 unsigned long vibrationStepStart = 0; // When the current buzz or gap started
+
+// Lane change buzz (the left motor): a quick buzz each time the chair turns to a different lane
+const unsigned long LANE_CHANGE_BUZZ_MS = 150;
+int lastBuzzedLane = LANE_NONE; // Lane at the last lane change buzz
+bool laneBuzzOn = false;
+unsigned long laneBuzzStart = 0; // When the current lane change buzz started
 
 // Touch sensor configuration
 const unsigned long TOUCH_DEBOUNCE_MS = 10;
@@ -400,6 +407,24 @@ void sendLaneUpdate() {
   sendMessage(&msg);
 }
 
+// Gives a quick buzz on the left motor whenever the chair turns to a different lane, and
+// ends the buzz after LANE_CHANGE_BUZZ_MS. No buzz for the first lane after power-on.
+void updateLaneChangeBuzz() {
+  if (currentLane != lastBuzzedLane) {
+    if (lastBuzzedLane != LANE_NONE && currentLane != LANE_NONE) {
+      digitalWrite(LEFT_VIBRATION_PIN, HIGH);
+      laneBuzzOn = true;
+      laneBuzzStart = millis();
+    }
+    lastBuzzedLane = currentLane;
+  }
+
+  if (laneBuzzOn && millis() - laneBuzzStart >= LANE_CHANGE_BUZZ_MS) {
+    digitalWrite(LEFT_VIBRATION_PIN, LOW);
+    laneBuzzOn = false;
+  }
+}
+
 // Calibrates the yaw once the touch sensor has been held for CALIBRATION_HOLD_MS
 void checkCalibrationHold() {
   if (!touchPressed || calibratedThisPress ||
@@ -413,9 +438,9 @@ void checkCalibrationHold() {
 
 // ---- Messages from the Pi ----
 
-// Turns the motor on or off, and notes when that step of the pattern started
+// Turns the hit motor on or off, and notes when that step of the pattern started
 void setMotor(bool on) {
-  digitalWrite(VIBRATION_PIN, on ? HIGH : LOW);
+  digitalWrite(RIGHT_VIBRATION_PIN, on ? HIGH : LOW);
   motorOn = on;
   vibrationStepStart = millis();
 }
@@ -484,8 +509,10 @@ void receivePiMessages() {
 void setup() {
   // Configure pin modes
   pinMode(TOUCH_PIN, INPUT);
-  pinMode(VIBRATION_PIN, OUTPUT);
-  digitalWrite(VIBRATION_PIN, LOW); // Motor off until a hit
+  pinMode(RIGHT_VIBRATION_PIN, OUTPUT);
+  digitalWrite(RIGHT_VIBRATION_PIN, LOW); // Hit motor off until a hit
+  pinMode(LEFT_VIBRATION_PIN, OUTPUT);
+  digitalWrite(LEFT_VIBRATION_PIN, LOW); // Lane change motor off until the chair turns
 
   // Initialize serial communication at 9600 baud
   Serial.begin(9600);
@@ -531,9 +558,10 @@ void setup() {
 }
 
 void loop() {
-  // Track which lane the chair is pointing at
+  // Track which lane the chair is pointing at, with a quick buzz on the left motor at each change
   checkImuReset();
   updateYawAndLane();
+  updateLaneChangeBuzz();
 
   // Send presses and releases, and calibrate on a long hold
   processTouch();
@@ -542,7 +570,7 @@ void loop() {
   // Tell the Pi when the chair turns to a new lane
   sendLaneUpdate();
 
-  // Vibrate on a hit: once for nice, twice for great, long for perfect
+  // Vibrate the right motor on a hit: once for nice, twice for great, long for perfect
   receivePiMessages();
   updateVibration();
 

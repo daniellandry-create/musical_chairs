@@ -1,6 +1,5 @@
 from .song_processor import SongProcessor
 from .esp_handler import ESPHandler
-from .record import spaceUnblock
 
 from src.shared.models import GameState, StaticSong, SongResults, PlayerResults, Lane, MAX_PLAYERS
 from src.shared.lib import STATIC_LIBRARY
@@ -10,7 +9,6 @@ from src.graphics.menu import run_menu, ChairInput
 
 import threading
 from queue import Queue
-from pynput import keyboard
 import time
 import pygame
 from pathlib import Path
