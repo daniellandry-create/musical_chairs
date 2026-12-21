@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Chart Studio</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="studio.css">
+  <script defer src="chart.js"></script>
+  <script defer src="timeline.js"></script>
+  <script defer src="studio.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 36 32" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" aria-hidden="true">
+        <path d="M3 14v5m7.5-11v16M18 3v26m7.5-18v10M33 14v4"/>
+      </svg>
+      <span>Chart Studio</span>
+    </div>
+    <div class="song">
+      <button id="library" title="Choose a chart from the song library" aria-haspopup="dialog">
+        <span id="songTitle">Open a chart</span><span id="dirty" hidden>●</span><i data-icon="down"></i>
+      </button>
+    </div>
+    <div class="actions">
+      <button id="help" class="icon" title="Keyboard shortcuts and editing help" aria-label="Keyboard shortcuts"><i data-icon="keyboard"></i></button>
+      <button id="open" class="outlined" title="Open JSON" aria-label="Open JSON"><i data-icon="folder"></i><span>Open JSON</span></button>
+      <button id="saveAs" class="outlined" title="Save as a new song" aria-label="Save as" aria-haspopup="dialog" disabled><i data-icon="copy"></i><span>Save as…</span></button>
+      <button id="export" class="primary" title="Download the edited chart" aria-label="Export JSON" disabled><i data-icon="download"></i><span>Export JSON</span></button>
+    </div>
+    <input type="file" id="jsonFile" accept=".json,application/json" hidden>
+    <input type="file" id="audioFile" accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac" hidden>
+  </header>
+  <main>
+    <section class="transport" aria-label="Playback">
+      <div class="controls">
+        <button class="icon" id="start" title="Return to start (Home)" aria-label="Return to start"><i data-icon="start"></i></button>
+        <button class="play primary" id="play" title="Play (Space)" aria-label="Play"><i data-icon="play"></i></button>
+        <button class="icon" id="stop" title="Stop and rewind" aria-label="Stop"><i data-icon="stop"></i></button>
+        <div class="time"><output id="current">0:00.000</output><span id="total"> / 0:00</span></div>
+        <label class="select speed">
+          <select id="speed" aria-label="Playback speed" title="Playback speed">
+            <option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="0.9">0.9×</option>
+            <option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option>
+          </select>
+        </label>
+      </div>
+      <div class="overview-wrap">
+        <canvas id="overview" role="slider" aria-label="Scrub through the whole song" aria-valuemin="0" tabindex="0"></canvas>
+      </div>
+    </section>
+    <section class="editor" aria-label="Chart editor">
+      <div class="toolbar">
+        <div class="toolgroup">
+          <div class="modes" role="group" aria-label="Note tools">
+            <button id="draw" aria-pressed="true" title="Draw or move notes (1)"><i data-icon="pen"></i>Draw</button>
+            <button id="erase" aria-pressed="false" title="Erase notes (2)"><i data-icon="eraser"></i>Erase</button>
+          </div>
+          <button id="undo" class="icon" title="Undo (⌘/Ctrl Z)" aria-label="Undo" disabled><i data-icon="undo"></i></button>
+          <button id="redo" class="icon" title="Redo (⌘/Ctrl Shift Z)" aria-label="Redo" disabled><i data-icon="redo"></i></button>
+        </div>
+        <div class="toolgroup grid-settings">
+          <label class="field" for="snap"><i data-icon="magnet"></i>Snap
+            <span class="select">
+              <select id="snap" title="T means triplet. Use 1/8 T for three steps per beat or 1/16 T for six.">
+                <option value="0">Free</option>
+                <optgroup label="Straight">
+                  <option value="1">1/4</option><option value="2">1/8</option><option value="4" selected>1/16</option>
+                  <option value="8">1/32</option><option value="16">1/64</option>
+                </optgroup>
+                <optgroup label="Triplets">
+                  <option value="3">1/8 T</option><option value="6">1/16 T</option>
+                </optgroup>
+              </select>
+            </span>
+          </label>
+          <label class="field">BPM <input id="bpm" type="number" step="any" min="1" max="999" value="120" title="Beats per minute"></label>
+          <label class="field">Offset <span class="unit"><input id="offset" type="number" step="any" value="0" title="Grid origin in milliseconds"><span>ms</span></span></label>
+        </div>
+        <div class="toolgroup view-settings">
+          <button id="follow" aria-pressed="true" title="Keep the playhead in view"><i data-icon="follow"></i>Follow</button>
+          <div class="zoom">
+            <button class="icon" id="zoomOut" aria-label="Zoom out" title="Zoom out (−)"><i data-icon="minus"></i></button>
+            <input type="range" id="zoom" min="0" max="100" value="32" aria-label="Timeline zoom">
+            <button class="icon" id="zoomIn" aria-label="Zoom in" title="Zoom in (+)"><i data-icon="plus"></i></button>
+          </div>
+        </div>
+      </div>
+      <div class="tracks">
+        <div class="gutter">
+          <div class="audio-row">
+            <button id="audio" title="Choose an audio file"><i data-icon="wave"></i><span>Audio</span><i data-icon="folder"></i></button>
+          </div>
+          <div id="labels"></div>
+        </div>
+        <div class="roll">
+          <canvas id="timeline" tabindex="0" aria-label="Note editor. Scrub on the ruler, click a lane to add, drag to move, right-click to delete."></canvas>
+          <div id="empty" hidden><button class="outlined"><i data-icon="folder"></i>Open a song JSON</button></div>
+        </div>
+      </div>
+      <div class="status">
+        <div id="hint"><i data-icon="mouse"></i><span id="tip">Click to add · Drag to move · Right-click to delete</span></div>
+        <div id="inspector" hidden>
+          <strong id="selectedLabel"></strong><output id="selectedTime"></output>
+          <label class="field">Hold <span class="unit"><input id="duration" type="number" min="0" step="any" aria-label="Hold length in milliseconds"><span>ms</span></span></label>
+          <button class="icon" id="remove" title="Delete selected note" aria-label="Delete selected note"><i data-icon="trash"></i></button>
+        </div>
+        <div class="counts">
+          <span><i data-icon="guitar"></i>Guitar <b id="guitarCount">0</b></span>
+          <span><i data-icon="drums"></i>Drums <b id="drumCount">0</b></span>
+        </div>
+      </div>
+    </section>
+  </main>
+  <div id="message" role="status" hidden></div>
+  <dialog id="copyDialog" aria-labelledby="copyTitle">
+    <div class="dialog-title"><h2 id="copyTitle">Save as new song</h2><button class="icon close" aria-label="Close"><i data-icon="close"></i></button></div>
+    <form id="copyForm">
+      <label for="copyName">Song name</label>
+      <input id="copyName" type="text" required maxlength="120" autocomplete="off" autofocus>
+      <output id="copyFile" for="copyName"></output>
+      <p>The copy includes both parts and your current edits. It uses the same audio file. The original stays unchanged.</p>
+      <div id="copyError" role="alert" hidden></div>
+      <div class="copy-actions">
+        <button type="button" class="close">Cancel</button>
+        <button id="downloadCopy" class="outlined" type="button">Download copy</button>
+        <button id="createCopy" class="primary" type="submit">Save to library</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="songs">
+    <div class="dialog-title"><h2>Song library</h2><button class="icon close" aria-label="Close"><i data-icon="close"></i></button></div>
+    <div id="songList"></div>
+    <button class="outlined" id="browse"><i data-icon="folder"></i>Open another JSON</button>
+  </dialog>
+  <dialog id="shortcuts">
+    <div class="dialog-title"><h2>Editing shortcuts</h2><button class="icon close" aria-label="Close"><i data-icon="close"></i></button></div>
+    <dl>
+      <dt>Play or pause</dt><dd>Space</dd>
+      <dt>Return to start</dt><dd>Home</dd>
+      <dt>Seek</dt><dd>Drag either waveform</dd>
+      <dt>Pan the timeline</dt><dd>Scroll over lanes</dd>
+      <dt>Zoom</dt><dd>− / +</dd>
+      <dt>Draw or erase</dt><dd>1 / 2</dd>
+      <dt>Place a note at the playhead</dt><dd>A S D F · J K</dd>
+      <dt>Bypass snapping</dt><dd>Hold Alt / Option</dd>
+      <dt>Draw a hold</dt><dd>Shift + drag</dd>
+      <dt>Nudge selected note or seek</dt><dd>← / →</dd>
+      <dt>Move selected note between lanes</dt><dd>↑ / ↓</dd>
+      <dt>Remove selected note</dt><dd>Delete / Backspace</dd>
+      <dt>Cancel drag or clear selection</dt><dd>Esc</dd>
+      <dt>Undo / redo</dt><dd>⌘ or Ctrl + Z / Shift + Z</dd>
+      <dt>Export JSON</dt><dd>⌘ or Ctrl + S</dd>
+      <dt>Save as new song</dt><dd>⌘ or Ctrl + Shift + S</dd>
+    </dl>
+    <p>Snap affects new edits only. For triplets, 1/8 T gives three steps per beat and 1/16 T gives six. Set the offset to the first downbeat in milliseconds. Choose Audio to replace the preview track without changing the chart’s audio filename.</p>
+  </dialog>
+</body>
+</html>
